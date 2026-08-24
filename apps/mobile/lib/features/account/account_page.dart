@@ -1,0 +1,119 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_avatar.dart';
+import '../../core/widgets/app_card.dart';
+import '../../state/app_state.dart';
+
+class AccountPage extends StatelessWidget {
+  const AccountPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final appState = context.watch<AppState>();
+    final user = appState.user!;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Compte')),
+      backgroundColor: AppColors.slate100,
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        children: [
+          AppCard(
+            child: Row(
+              children: [
+                AppAvatar(initials: user.initials, size: 54),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(user.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+                      const SizedBox(height: 2),
+                      Text('${user.levelLabel} · ${user.accountNumber}',
+                          style: const TextStyle(color: AppColors.slate400, fontSize: 12)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          AppCard(
+            onTap: () => context.push('/kyc'),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: const BoxDecoration(color: AppColors.emerald50, shape: BoxShape.circle),
+                  child: const Icon(Icons.verified_user_outlined, color: AppColors.emerald600, size: 20),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Vérification d\'identité', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                      Text('Niveau intermédiaire actif', style: TextStyle(color: AppColors.slate400, fontSize: 12)),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right, color: AppColors.slate300),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Column(
+              children: [
+                _MenuTile(icon: Icons.account_balance_wallet_outlined, label: 'Mon portefeuille', onTap: () => context.push('/portefeuille')),
+                const Divider(height: 1),
+                _MenuTile(icon: Icons.sim_card_outlined, label: 'Crédit & forfaits', onTap: () => context.push('/credit')),
+                const Divider(height: 1),
+                _MenuTile(icon: Icons.receipt_long_outlined, label: 'Factures', onTap: () => context.push('/factures')),
+                const Divider(height: 1),
+                _MenuTile(icon: Icons.settings_outlined, label: 'Paramètres', onTap: () => context.push('/parametres')),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: _MenuTile(
+              icon: Icons.logout_rounded,
+              label: 'Se déconnecter',
+              danger: true,
+              onTap: () => ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Vous avez été déconnecté (démo).')),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MenuTile extends StatelessWidget {
+  const _MenuTile({required this.icon, required this.label, required this.onTap, this.danger = false});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = danger ? AppColors.rose600 : AppColors.slate600;
+    return ListTile(
+      onTap: onTap,
+      leading: Icon(icon, color: color, size: 20),
+      title: Text(label, style: TextStyle(color: danger ? AppColors.rose600 : AppColors.slate900, fontWeight: FontWeight.w600, fontSize: 13.5)),
+      trailing: danger ? null : const Icon(Icons.chevron_right, color: AppColors.slate300),
+    );
+  }
+}
