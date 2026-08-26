@@ -119,7 +119,7 @@ export default function SendMoneyFlow() {
     if (step === 1) {
       navigate('/transferts')
     } else if (step === 4) {
-      navigate('/')
+      navigate('/dashboard')
     } else {
       setStep((s) => (s - 1) as Step)
     }
@@ -417,7 +417,7 @@ export default function SendMoneyFlow() {
               <Button fullWidth icon={<Download className="h-4 w-4" />} className="mt-5" onClick={handleDownloadReceipt}>
                 Télécharger le reçu
               </Button>
-              <Button fullWidth variant="secondary" className="mt-2" onClick={() => navigate('/')}>
+              <Button fullWidth variant="secondary" className="mt-2" onClick={() => navigate('/dashboard')}>
                 Retour au tableau de bord
               </Button>
             </div>

@@ -26,7 +26,7 @@ export interface NavSection {
 export const navSections: NavSection[] = [
   {
     items: [
-      { to: '/', label: 'Tableau de bord', icon: LayoutGrid },
+      { to: '/dashboard', label: 'Tableau de bord', icon: LayoutGrid },
       { to: '/portefeuille', label: 'Mon portefeuille', icon: Wallet },
       { to: '/transferts', label: 'Transferts', icon: ArrowLeftRight },
       { to: '/recharge', label: 'Recharge', icon: CreditCard },
@@ -50,7 +50,7 @@ export const navSections: NavSection[] = [
 ]
 
 export const mobileNavItems: NavItem[] = [
-  { to: '/', label: 'Accueil', icon: LayoutGrid },
+  { to: '/dashboard', label: 'Accueil', icon: LayoutGrid },
   { to: '/transferts', label: 'Transferts', icon: ArrowLeftRight },
   { to: '/paiements', label: 'Paiements', icon: Receipt },
   { to: '/parametres', label: 'Compte', icon: Settings },

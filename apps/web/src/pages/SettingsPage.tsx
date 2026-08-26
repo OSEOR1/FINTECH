@@ -7,15 +7,16 @@ import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
 import Avatar from '../components/ui/Avatar'
 import { useAppStore } from '../store/useAppStore'
+import { useAuth } from '../auth/AuthContext'
 
 const languages = ['Français', 'English', 'Ewé']
 
 export default function SettingsPage() {
   const navigate = useNavigate()
+  const { logout } = useAuth()
   const user = useAppStore((s) => s.user)
   const updateProfile = useAppStore((s) => s.updateProfile)
   const toggleSecurity = useAppStore((s) => s.toggleSecurity)
-  const pushToast = useAppStore((s) => s.pushToast)
 
   const [name, setName] = useState(user.name)
   const [email, setEmail] = useState(user.email)
@@ -102,7 +103,10 @@ export default function SettingsPage() {
             <span className="text-sm font-medium text-slate-800">Mon portefeuille</span>
           </button>
           <button
-            onClick={() => pushToast({ title: 'Déconnexion', description: 'Vous avez été déconnecté (démo).', tone: 'info' })}
+            onClick={() => {
+              logout()
+              navigate('/', { replace: true })
+            }}
             className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left text-rose-600 hover:bg-rose-50"
           >
             <LogOut className="h-[18px] w-[18px]" />

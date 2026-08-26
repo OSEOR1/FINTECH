@@ -69,7 +69,7 @@ export default function AdminSidebar({ mobileOpen = false, onCloseMobile }: Admi
         ))}
       </nav>
 
-      <NavLink to="/" className="flex items-center gap-2 px-6 py-3 text-xs font-medium text-navy-200 hover:text-white">
+      <NavLink to="/dashboard" className="flex items-center gap-2 px-6 py-3 text-xs font-medium text-navy-200 hover:text-white">
         <ArrowLeft className="h-3.5 w-3.5" />
         Retour à l'app client
       </NavLink>

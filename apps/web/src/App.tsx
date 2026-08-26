@@ -1,4 +1,8 @@
 import { Routes, Route } from 'react-router-dom'
+import { RequireAuth, RequireGuest } from './auth/RequireAuth'
+import LandingPage from './pages/public/LandingPage'
+import LoginPage from './pages/public/LoginPage'
+import SignupPage from './pages/public/SignupPage'
 import AppLayout from './components/layout/AppLayout'
 import DashboardPage from './pages/DashboardPage'
 import WalletPage from './pages/WalletPage'
@@ -27,8 +31,32 @@ import AdminAuditPage from './pages/admin/AdminAuditPage'
 export default function App() {
   return (
     <Routes>
-      <Route element={<AppLayout />}>
-        <Route path="/" element={<DashboardPage />} />
+      <Route path="/" element={<LandingPage />} />
+      <Route
+        path="/connexion"
+        element={
+          <RequireGuest>
+            <LoginPage />
+          </RequireGuest>
+        }
+      />
+      <Route
+        path="/inscription"
+        element={
+          <RequireGuest>
+            <SignupPage />
+          </RequireGuest>
+        }
+      />
+
+      <Route
+        element={
+          <RequireAuth>
+            <AppLayout />
+          </RequireAuth>
+        }
+      >
+        <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/portefeuille" element={<WalletPage />} />
         <Route path="/transferts" element={<TransfersPage />} />
         <Route path="/transferts/envoyer" element={<SendMoneyFlow />} />
@@ -39,7 +67,6 @@ export default function App() {
         <Route path="/factures" element={<InvoicesPage />} />
         <Route path="/kyc" element={<KycPage />} />
         <Route path="/parametres" element={<SettingsPage />} />
-        <Route path="*" element={<NotFoundPage />} />
       </Route>
 
       <Route element={<AdminLayout />}>
@@ -55,6 +82,8 @@ export default function App() {
         <Route path="/admin/audit" element={<AdminAuditPage />} />
         <Route path="/admin/*" element={<NotFoundPage backTo="/admin" backLabel="Retour à la vue d'ensemble" />} />
       </Route>
+
+      <Route path="*" element={<NotFoundPage backTo="/" backLabel="Retour à l'accueil" />} />
     </Routes>
   )
 }

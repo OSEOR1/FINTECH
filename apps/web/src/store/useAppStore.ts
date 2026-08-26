@@ -32,6 +32,7 @@ interface AppState {
   buyPlan: (operatorId: string, planId: string) => { ref: string } | undefined
   toggleSecurity: (key: 'pinEnabled' | 'twoFaEnabled' | 'notificationsEnabled') => void
   updateProfile: (partial: Partial<Pick<UserProfile, 'name' | 'email' | 'phone' | 'language'>>) => void
+  hydrateIdentity: (identity: Pick<UserProfile, 'name' | 'initials' | 'email' | 'phone'>) => void
   addContact: (contact: Omit<Contact, 'id' | 'initials'>) => Contact
   pushToast: (toast: Omit<ToastMessage, 'id'>) => void
   dismissToast: (id: string) => void
@@ -179,6 +180,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   updateProfile: (partial) => {
     set((state) => ({ user: { ...state.user, ...partial } }))
     get().pushToast({ title: 'Profil mis à jour', tone: 'success' })
+  },
+
+  hydrateIdentity: (identity) => {
+    set((state) => ({ user: { ...state.user, ...identity } }))
   },
 
   addContact: (contact) => {

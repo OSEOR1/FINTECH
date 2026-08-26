@@ -9,6 +9,15 @@ dist
 dist-ssr
 *.tsbuildinfo
 
+# --- Backend (apps/backend) ---
+apps/backend/venv/
+apps/backend/__pycache__/
+apps/backend/**/__pycache__/
+apps/backend/**/migrations/__pycache__/
+apps/backend/db.sqlite3
+apps/backend/.env
+apps/backend/staticfiles/
+
 # --- Mobile (apps/mobile) ---
 apps/mobile/.dart_tool/
 apps/mobile/.flutter-plugins
