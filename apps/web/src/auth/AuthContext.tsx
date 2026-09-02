@@ -1,24 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ApiError } from '../lib/apiClient'
 import { useAppStore } from '../store/useAppStore'
-import {
-  loginRequest,
-  meRequest,
-  refreshRequest,
-  registerRequest,
-  type AuthUser,
-  type LoginPayload,
-  type RegisterPayload,
-} from './authApi'
-
-const ACCESS_KEY = 'ee_access_token'
-const REFRESH_KEY = 'ee_refresh_token'
+import { clearTokens, getAccessToken, getRefreshToken, setTokens } from './tokenStorage'
+import { loginRequest, registerRequest, type LoginPayload, type RegisterPayload } from './authApi'
 
 type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated'
 
 interface AuthContextValue {
   status: AuthStatus
-  user: AuthUser | null
   login: (payload: LoginPayload) => Promise<void>
   register: (payload: RegisterPayload) => Promise<void>
   logout: () => void
@@ -26,79 +15,54 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
-function hydrateStoreIdentity(user: AuthUser) {
-  useAppStore.getState().hydrateIdentity({
-    name: user.name,
-    initials: user.initials,
-    email: user.email,
-    phone: user.phone,
-  })
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading')
-  const [user, setUser] = useState<AuthUser | null>(null)
+  const loadAll = useAppStore((s) => s.loadAll)
+  const resetStore = useAppStore((s) => s.reset)
 
   useEffect(() => {
     async function bootstrap() {
-      const access = localStorage.getItem(ACCESS_KEY)
-      const refresh = localStorage.getItem(REFRESH_KEY)
-      if (!access || !refresh) {
+      if (!getAccessToken() || !getRefreshToken()) {
         setStatus('unauthenticated')
         return
       }
       try {
-        const me = await meRequest(access)
-        setUser(me)
-        hydrateStoreIdentity(me)
+        // authorizedRequest transparently refreshes an expired access token
+        // once and retries, so a single failure here means the session is
+        // truly gone.
+        await loadAll()
         setStatus('authenticated')
       } catch {
-        try {
-          const { access: newAccess } = await refreshRequest(refresh)
-          localStorage.setItem(ACCESS_KEY, newAccess)
-          const me = await meRequest(newAccess)
-          setUser(me)
-          hydrateStoreIdentity(me)
-          setStatus('authenticated')
-        } catch {
-          localStorage.removeItem(ACCESS_KEY)
-          localStorage.removeItem(REFRESH_KEY)
-          setStatus('unauthenticated')
-        }
+        clearTokens()
+        setStatus('unauthenticated')
       }
     }
     bootstrap()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
-      user,
       async login(payload) {
         const tokens = await loginRequest(payload)
-        localStorage.setItem(ACCESS_KEY, tokens.access)
-        localStorage.setItem(REFRESH_KEY, tokens.refresh)
-        const me = await meRequest(tokens.access)
-        setUser(me)
-        hydrateStoreIdentity(me)
+        setTokens(tokens.access, tokens.refresh)
+        await loadAll()
         setStatus('authenticated')
       },
       async register(payload) {
-        const result = await registerRequest(payload)
-        localStorage.setItem(ACCESS_KEY, result.access)
-        localStorage.setItem(REFRESH_KEY, result.refresh)
-        setUser(result.user)
-        hydrateStoreIdentity(result.user)
+        const tokens = await registerRequest(payload)
+        setTokens(tokens.access, tokens.refresh)
+        await loadAll()
         setStatus('authenticated')
       },
       logout() {
-        localStorage.removeItem(ACCESS_KEY)
-        localStorage.removeItem(REFRESH_KEY)
-        setUser(null)
+        clearTokens()
+        resetStore()
         setStatus('unauthenticated')
       },
     }),
-    [status, user],
+    [status, loadAll, resetStore],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

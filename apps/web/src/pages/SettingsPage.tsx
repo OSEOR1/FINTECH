@@ -7,7 +7,7 @@ import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
 import Avatar from '../components/ui/Avatar'
 import { useAppStore } from '../store/useAppStore'
-import { useAuth } from '../auth/AuthContext'
+import { isApiError, useAuth } from '../auth/AuthContext'
 
 const languages = ['Français', 'English', 'Ewé']
 
@@ -17,14 +17,31 @@ export default function SettingsPage() {
   const user = useAppStore((s) => s.user)
   const updateProfile = useAppStore((s) => s.updateProfile)
   const toggleSecurity = useAppStore((s) => s.toggleSecurity)
+  const pushToast = useAppStore((s) => s.pushToast)
 
   const [name, setName] = useState(user.name)
   const [email, setEmail] = useState(user.email)
   const [phone, setPhone] = useState(user.phone)
   const [language, setLanguage] = useState(user.language)
+  const [saving, setSaving] = useState(false)
 
-  function handleSave() {
-    updateProfile({ name, email, phone, language })
+  async function handleSave() {
+    setSaving(true)
+    try {
+      await updateProfile({ name, email, phone, language })
+    } catch (err) {
+      pushToast({ title: 'Échec de la mise à jour', description: isApiError(err) ? err.message : 'Réessayez.', tone: 'error' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleToggleNotifications() {
+    try {
+      await toggleSecurity('notificationsEnabled')
+    } catch (err) {
+      pushToast({ title: 'Échec', description: isApiError(err) ? err.message : 'Réessayez.', tone: 'error' })
+    }
   }
 
   return (
@@ -60,8 +77,8 @@ export default function SettingsPage() {
               </select>
             </div>
           </div>
-          <Button className="mt-5" onClick={handleSave}>
-            Enregistrer les modifications
+          <Button className="mt-5" onClick={handleSave} disabled={saving}>
+            {saving ? 'Enregistrement...' : 'Enregistrer les modifications'}
           </Button>
         </Card>
 
@@ -73,7 +90,7 @@ export default function SettingsPage() {
               <p className="text-xs text-slate-400">Recevoir des alertes sur vos transactions</p>
             </div>
             <button
-              onClick={() => toggleSecurity('notificationsEnabled')}
+              onClick={handleToggleNotifications}
               className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
                 user.notificationsEnabled ? 'bg-brand-600' : 'bg-slate-200'
               }`}

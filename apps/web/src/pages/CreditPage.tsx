@@ -3,12 +3,12 @@ import Topbar from '../components/layout/Topbar'
 import PageContainer from '../components/layout/PageContainer'
 import Card from '../components/ui/Card'
 import ConfirmPinModal from '../components/ui/ConfirmPinModal'
-import { operators } from '../data/mockData'
 import { useAppStore } from '../store/useAppStore'
 import { formatCFA } from '../lib/format'
 import type { CreditPlan, Operator } from '../types'
 
 export default function CreditPage() {
+  const operators = useAppStore((s) => s.operators)
   const buyPlan = useAppStore((s) => s.buyPlan)
   const [selection, setSelection] = useState<{ operator: Operator; plan: CreditPlan } | null>(null)
 
@@ -41,6 +41,9 @@ export default function CreditPage() {
             </div>
           </Card>
         ))}
+        {operators.length === 0 && (
+          <Card className="p-8 text-center text-sm text-slate-400">Aucun opérateur disponible pour le moment.</Card>
+        )}
       </PageContainer>
 
       <ConfirmPinModal
@@ -50,7 +53,7 @@ export default function CreditPage() {
         summaryLabel={selection?.operator.name ?? ''}
         amount={selection?.plan.price ?? 0}
         confirmLabel="Confirmer l'achat"
-        onConfirm={() => (selection ? buyPlan(selection.operator.id, selection.plan.id) : undefined)}
+        onConfirm={() => (selection ? buyPlan(selection.plan.id) : Promise.resolve(undefined))}
       />
     </>
   )

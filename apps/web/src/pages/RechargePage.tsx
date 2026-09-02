@@ -6,6 +6,7 @@ import PageContainer from '../components/layout/PageContainer'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
 import ConfirmPinModal from '../components/ui/ConfirmPinModal'
+import CardPaymentModal from '../components/ui/CardPaymentModal'
 import { useAppStore } from '../store/useAppStore'
 import { formatCFA } from '../lib/format'
 
@@ -29,6 +30,7 @@ export default function RechargePage() {
   const [error, setError] = useState('')
 
   const amountNum = Number(amount.replace(/\D/g, '')) || 0
+  const isCardPayment = method === 'Carte bancaire'
 
   function handleSubmit() {
     if (!amountNum) {
@@ -99,19 +101,35 @@ export default function RechargePage() {
         </Card>
       </PageContainer>
 
-      <ConfirmPinModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={`Recharge via ${method}`}
-        summaryLabel="Montant à créditer"
-        amount={amountNum}
-        confirmLabel="Confirmer la recharge"
-        onConfirm={() => {
-          const res = recharge({ method, amount: amountNum })
-          setAmount('')
-          return res
-        }}
-      />
+      {isCardPayment ? (
+        <CardPaymentModal
+          open={modalOpen}
+          onClose={() => setModalOpen(false)}
+          title={`Recharge via ${method}`}
+          summaryLabel="Montant à créditer"
+          amount={amountNum}
+          confirmLabel="Payer"
+          onConfirm={async () => {
+            const res = await recharge({ method, amount: amountNum })
+            setAmount('')
+            return res
+          }}
+        />
+      ) : (
+        <ConfirmPinModal
+          open={modalOpen}
+          onClose={() => setModalOpen(false)}
+          title={`Recharge via ${method}`}
+          summaryLabel="Montant à créditer"
+          amount={amountNum}
+          confirmLabel="Confirmer la recharge"
+          onConfirm={async () => {
+            const res = await recharge({ method, amount: amountNum })
+            setAmount('')
+            return res
+          }}
+        />
+      )}
     </>
   )
 }

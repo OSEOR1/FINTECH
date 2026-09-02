@@ -87,7 +87,7 @@ export default function InvoicesPage() {
         summaryLabel="Montant de la facture"
         amount={selected?.amount ?? 0}
         confirmLabel="Payer la facture"
-        onConfirm={() => (selected ? payInvoice(selected.id) : undefined)}
+        onConfirm={() => (selected ? payInvoice(selected.id) : Promise.resolve(undefined))}
       />
     </>
   )

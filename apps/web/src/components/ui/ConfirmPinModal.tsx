@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { CheckCircle2, Lock } from 'lucide-react'
+import { CheckCircle2, Download, Lock } from 'lucide-react'
 import Modal from './Modal'
 import PinPad from './PinPad'
 import Button from './Button'
 import { formatCFA } from '../../lib/format'
+import { isApiError } from '../../auth/AuthContext'
+import { useAppStore } from '../../store/useAppStore'
 
 interface ConfirmPinModalProps {
   open: boolean
@@ -12,7 +14,7 @@ interface ConfirmPinModalProps {
   summaryLabel: string
   amount: number
   confirmLabel?: string
-  onConfirm: () => { ref: string } | undefined
+  onConfirm: () => Promise<{ ref: string } | undefined>
 }
 
 const CORRECT_PIN = '1234'
@@ -26,16 +28,28 @@ export default function ConfirmPinModal({
   confirmLabel = 'Confirmer',
   onConfirm,
 }: ConfirmPinModalProps) {
+  const user = useAppStore((s) => s.user)
   const [pin, setPin] = useState('')
-  const [error, setError] = useState(false)
+  const [pinError, setPinError] = useState(false)
+  const [apiErrorMessage, setApiErrorMessage] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [step, setStep] = useState<'pin' | 'success'>('pin')
   const [ref, setRef] = useState('')
+  // Snapshot of title/summaryLabel/amount taken the instant confirmation is
+  // submitted: the calling page's onConfirm often resets its own form state
+  // (e.g. clearing the amount input) right after resolving, so reading the
+  // live props again for the receipt would show 0 — this keeps the receipt
+  // accurate regardless of what the caller does afterwards.
+  const [successInfo, setSuccessInfo] = useState<{ title: string; summaryLabel: string; amount: number } | null>(null)
 
   function reset() {
     setPin('')
-    setError(false)
+    setPinError(false)
+    setApiErrorMessage('')
+    setSubmitting(false)
     setStep('pin')
     setRef('')
+    setSuccessInfo(null)
   }
 
   function handleClose() {
@@ -43,17 +57,44 @@ export default function ConfirmPinModal({
     onClose()
   }
 
-  function handleSubmit() {
-    if (pin.length !== 4) return
+  async function handleSubmit() {
+    if (pin.length !== 4 || submitting) return
     if (pin !== CORRECT_PIN) {
-      setError(true)
+      setPinError(true)
       return
     }
-    const result = onConfirm()
-    if (result) {
-      setRef(result.ref)
-      setStep('success')
+    setApiErrorMessage('')
+    setSubmitting(true)
+    const snapshot = { title, summaryLabel, amount }
+    try {
+      const result = await onConfirm()
+      if (result) {
+        setRef(result.ref)
+        setSuccessInfo(snapshot)
+        setStep('success')
+      }
+    } catch (err) {
+      setApiErrorMessage(isApiError(err) ? err.message : "Une erreur est survenue. Réessayez.")
+    } finally {
+      setSubmitting(false)
     }
+  }
+
+  async function handleDownloadReceipt() {
+    if (!successInfo) return
+    // jsPDF (and the html2canvas it bundles) is only fetched the moment a
+    // receipt is actually requested, so it never weighs down the app's
+    // initial load.
+    const { downloadReceiptPdf } = await import('../../lib/receipt')
+    downloadReceiptPdf({
+      documentTitle: successInfo.title,
+      reference: ref,
+      amountLabel: successInfo.summaryLabel,
+      amount: successInfo.amount,
+      accountHolder: user.name,
+      accountNumber: user.accountNumber,
+      rows: [{ label: 'Description', value: successInfo.title }],
+    })
   }
 
   return (
@@ -75,15 +116,17 @@ export default function ConfirmPinModal({
               value={pin}
               onChange={(v) => {
                 setPin(v)
-                setError(false)
+                setPinError(false)
+                setApiErrorMessage('')
               }}
               autoFocus
-              error={error}
+              error={pinError || !!apiErrorMessage}
             />
-            {error && <p className="mt-2 text-xs font-medium text-rose-500">Code PIN incorrect. Réessayez.</p>}
+            {pinError && <p className="mt-2 text-xs font-medium text-rose-500">Code PIN incorrect. Réessayez.</p>}
+            {apiErrorMessage && <p className="mt-2 text-xs font-medium text-rose-500">{apiErrorMessage}</p>}
           </div>
-          <Button fullWidth onClick={handleSubmit} disabled={pin.length !== 4}>
-            {confirmLabel}
+          <Button fullWidth onClick={handleSubmit} disabled={pin.length !== 4 || submitting}>
+            {submitting ? 'Un instant...' : confirmLabel}
           </Button>
         </div>
       ) : (
@@ -93,7 +136,10 @@ export default function ConfirmPinModal({
           </div>
           <p className="text-base font-semibold text-slate-900">Opération réussie</p>
           <p className="mt-1 text-sm text-slate-500">Référence : {ref}</p>
-          <Button fullWidth className="mt-5" onClick={handleClose}>
+          <Button fullWidth icon={<Download className="h-4 w-4" />} className="mt-5" onClick={handleDownloadReceipt}>
+            Télécharger le reçu
+          </Button>
+          <Button fullWidth variant="secondary" className="mt-2" onClick={handleClose}>
             Terminé
           </Button>
         </div>

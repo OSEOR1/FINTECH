@@ -1,14 +1,20 @@
 import { create } from 'zustand'
 import {
-  findPlan,
-  initialContacts,
-  initialInvoices,
-  initialTransactions,
-  initialUser,
-  transferFee,
-} from '../data/mockData'
-import type { Contact, Invoice, Transaction, UserProfile } from '../types'
-import { genRef } from '../lib/format'
+  apiBuyPlan,
+  apiPayInvoice,
+  apiRecharge,
+  apiToggleSecurity,
+  apiTransfer,
+  apiUpdateProfile,
+  apiWithdraw,
+  fetchContacts,
+  fetchInvoices,
+  fetchKycLevels,
+  fetchMe,
+  fetchOperators,
+  fetchTransactions,
+} from '../api/walletApi'
+import type { Contact, Invoice, KycLevel, Operator, Transaction, UserProfile } from '../types'
 
 interface ToastMessage {
   id: string
@@ -17,185 +23,132 @@ interface ToastMessage {
   tone: 'success' | 'error' | 'info'
 }
 
+const emptyUser: UserProfile = {
+  name: '',
+  initials: '',
+  phone: '',
+  email: '',
+  accountNumber: '',
+  levelLabel: '',
+  balance: 0,
+  verified: false,
+  pinEnabled: true,
+  twoFaEnabled: true,
+  notificationsEnabled: true,
+  language: 'Français',
+}
+
 interface AppState {
   user: UserProfile
   contacts: Contact[]
   transactions: Transaction[]
   invoices: Invoice[]
+  operators: Operator[]
+  kycLevels: KycLevel[]
   toasts: ToastMessage[]
 
-  addTransaction: (tx: Omit<Transaction, 'id' | 'timestamp'>) => void
-  sendMoney: (params: { contact: Contact; amount: number; motif?: string }) => { ref: string; total: number }
-  recharge: (params: { method: string; amount: number }) => { ref: string }
-  withdraw: (params: { method: string; amount: number }) => { ref: string; total: number }
-  payInvoice: (invoiceId: string) => { ref: string } | undefined
-  buyPlan: (operatorId: string, planId: string) => { ref: string } | undefined
-  toggleSecurity: (key: 'pinEnabled' | 'twoFaEnabled' | 'notificationsEnabled') => void
-  updateProfile: (partial: Partial<Pick<UserProfile, 'name' | 'email' | 'phone' | 'language'>>) => void
-  hydrateIdentity: (identity: Pick<UserProfile, 'name' | 'initials' | 'email' | 'phone'>) => void
-  addContact: (contact: Omit<Contact, 'id' | 'initials'>) => Contact
+  /** Fetches the whole authenticated snapshot from the backend in parallel.
+   * Called once after login/register/session-restore by AuthContext. */
+  loadAll: () => Promise<void>
+  /** Clears everything back to its pre-login shape (called on logout). */
+  reset: () => void
+
+  sendMoney: (params: { phone: string; name?: string; amount: number; motif?: string }) => Promise<{
+    ref: string
+    total: number
+    contact: Contact
+  }>
+  recharge: (params: { method: string; amount: number }) => Promise<{ ref: string }>
+  withdraw: (params: { method: string; amount: number }) => Promise<{ ref: string; total: number }>
+  payInvoice: (invoiceId: string) => Promise<{ ref: string } | undefined>
+  buyPlan: (planId: string) => Promise<{ ref: string } | undefined>
+  toggleSecurity: (key: 'pinEnabled' | 'twoFaEnabled' | 'notificationsEnabled') => Promise<void>
+  updateProfile: (partial: Partial<Pick<UserProfile, 'name' | 'email' | 'phone' | 'language'>>) => Promise<void>
   pushToast: (toast: Omit<ToastMessage, 'id'>) => void
   dismissToast: (id: string) => void
 }
 
-const withdrawFee = 100
-
 export const useAppStore = create<AppState>((set, get) => ({
-  user: initialUser,
-  contacts: initialContacts,
-  transactions: initialTransactions,
-  invoices: initialInvoices,
+  user: emptyUser,
+  contacts: [],
+  transactions: [],
+  invoices: [],
+  operators: [],
+  kycLevels: [],
   toasts: [],
 
-  addTransaction: (tx) => {
-    const newTx: Transaction = { ...tx, id: crypto.randomUUID(), timestamp: Date.now() }
-    set((state) => ({ transactions: [newTx, ...state.transactions] }))
+  loadAll: async () => {
+    const [user, contacts, transactions, invoices, operators, kycLevels] = await Promise.all([
+      fetchMe(),
+      fetchContacts(),
+      fetchTransactions(),
+      fetchInvoices(),
+      fetchOperators(),
+      fetchKycLevels(),
+    ])
+    set({ user, contacts, transactions, invoices, operators, kycLevels })
   },
 
-  sendMoney: ({ contact, amount, motif }) => {
-    const total = amount + transferFee
-    const ref = genRef('TRF')
+  reset: () => {
+    set({ user: emptyUser, contacts: [], transactions: [], invoices: [], operators: [], kycLevels: [], toasts: [] })
+  },
+
+  sendMoney: async ({ phone, name, amount, motif }) => {
+    const { ref, total, contact, user, transaction } = await apiTransfer({ phone, name, amount, motif })
     set((state) => ({
-      user: { ...state.user, balance: state.user.balance - total },
-      transactions: [
-        {
-          id: crypto.randomUUID(),
-          kind: 'transfer_out',
-          label: `Transfert vers ${contact.name}`,
-          meta: motif ? motif : "À l'instant",
-          amount: -amount,
-          status: 'Validé',
-          ref,
-          timestamp: Date.now(),
-        },
-        ...state.transactions,
-      ],
+      user,
+      contacts: contact && !state.contacts.some((c) => c.id === contact.id) ? [contact, ...state.contacts] : state.contacts,
+      transactions: [transaction, ...state.transactions],
     }))
     get().pushToast({
       title: 'Transfert effectué',
-      description: `${contact.name} a été notifié instantanément`,
+      description: contact ? `${contact.name} a été notifié instantanément` : undefined,
       tone: 'success',
     })
-    return { ref, total }
+    return { ref, total: total ?? amount, contact: contact! }
   },
 
-  recharge: ({ method, amount }) => {
-    const ref = genRef(method.slice(0, 3).toUpperCase())
-    set((state) => ({
-      user: { ...state.user, balance: state.user.balance + amount },
-      transactions: [
-        {
-          id: crypto.randomUUID(),
-          kind: 'recharge',
-          label: `Recharge ${method}`,
-          meta: "À l'instant",
-          amount,
-          status: 'Validé',
-          ref,
-          timestamp: Date.now(),
-        },
-        ...state.transactions,
-      ],
-    }))
+  recharge: async ({ method, amount }) => {
+    const { ref, user, transaction } = await apiRecharge({ method, amount })
+    set((state) => ({ user, transactions: [transaction, ...state.transactions] }))
     get().pushToast({ title: 'Recharge réussie', description: `+${amount.toLocaleString('fr-FR')} FCFA crédités`, tone: 'success' })
     return { ref }
   },
 
-  withdraw: ({ method, amount }) => {
-    const total = amount + withdrawFee
-    const ref = genRef('WDR')
-    set((state) => ({
-      user: { ...state.user, balance: state.user.balance - total },
-      transactions: [
-        {
-          id: crypto.randomUUID(),
-          kind: 'withdrawal',
-          label: `Retrait vers ${method}`,
-          meta: "À l'instant",
-          amount: -amount,
-          status: 'Validé',
-          ref,
-          timestamp: Date.now(),
-        },
-        ...state.transactions,
-      ],
-    }))
+  withdraw: async ({ method, amount }) => {
+    const { ref, total, user, transaction } = await apiWithdraw({ method, amount })
+    set((state) => ({ user, transactions: [transaction, ...state.transactions] }))
     get().pushToast({ title: 'Retrait effectué', description: `${amount.toLocaleString('fr-FR')} FCFA envoyés vers ${method}`, tone: 'success' })
-    return { ref, total }
+    return { ref, total: total ?? amount }
   },
 
-  payInvoice: (invoiceId) => {
-    const invoice = get().invoices.find((i) => i.id === invoiceId)
-    if (!invoice || invoice.status === 'paid') return undefined
-    const ref = genRef(invoice.provider.slice(0, 4).toUpperCase())
+  payInvoice: async (invoiceId) => {
+    const { ref, user, transaction } = await apiPayInvoice(invoiceId)
     set((state) => ({
-      user: { ...state.user, balance: state.user.balance - invoice.amount },
+      user,
       invoices: state.invoices.map((i) => (i.id === invoiceId ? { ...i, status: 'paid' } : i)),
-      transactions: [
-        {
-          id: crypto.randomUUID(),
-          kind: 'bill',
-          label: invoice.label,
-          meta: "À l'instant",
-          amount: -invoice.amount,
-          status: 'Payé',
-          ref,
-          timestamp: Date.now(),
-        },
-        ...state.transactions,
-      ],
+      transactions: [transaction, ...state.transactions],
     }))
-    get().pushToast({ title: 'Facture payée', description: invoice.label, tone: 'success' })
+    get().pushToast({ title: 'Facture payée', description: transaction.label, tone: 'success' })
     return { ref }
   },
 
-  buyPlan: (operatorId, planId) => {
-    const plan = findPlan(operatorId, planId)
-    if (!plan) return undefined
-    const ref = genRef('CRD')
-    set((state) => ({
-      user: { ...state.user, balance: state.user.balance - plan.price },
-      transactions: [
-        {
-          id: crypto.randomUUID(),
-          kind: 'credit',
-          label: plan.label,
-          meta: "À l'instant",
-          amount: -plan.price,
-          status: 'Validé',
-          ref,
-          timestamp: Date.now(),
-        },
-        ...state.transactions,
-      ],
-    }))
-    get().pushToast({ title: 'Achat effectué', description: plan.label, tone: 'success' })
+  buyPlan: async (planId) => {
+    const { ref, user, transaction } = await apiBuyPlan(planId)
+    set((state) => ({ user, transactions: [transaction, ...state.transactions] }))
+    get().pushToast({ title: 'Achat effectué', description: transaction.label, tone: 'success' })
     return { ref }
   },
 
-  toggleSecurity: (key) => {
-    set((state) => ({ user: { ...state.user, [key]: !state.user[key] } }))
+  toggleSecurity: async (key) => {
+    const user = await apiToggleSecurity(key)
+    set({ user })
   },
 
-  updateProfile: (partial) => {
-    set((state) => ({ user: { ...state.user, ...partial } }))
+  updateProfile: async (partial) => {
+    const user = await apiUpdateProfile(partial)
+    set({ user })
     get().pushToast({ title: 'Profil mis à jour', tone: 'success' })
-  },
-
-  hydrateIdentity: (identity) => {
-    set((state) => ({ user: { ...state.user, ...identity } }))
-  },
-
-  addContact: (contact) => {
-    const initials = contact.name
-      .split(' ')
-      .map((p) => p[0])
-      .slice(0, 2)
-      .join('')
-      .toUpperCase()
-    const newContact: Contact = { ...contact, id: crypto.randomUUID(), initials }
-    set((state) => ({ contacts: [newContact, ...state.contacts] }))
-    return newContact
   },
 
   pushToast: (toast) => {

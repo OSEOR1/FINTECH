@@ -3,8 +3,8 @@ import Topbar from '../components/layout/Topbar'
 import PageContainer from '../components/layout/PageContainer'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
-import { kycLevels } from '../data/mockData'
 import { useAppStore } from '../store/useAppStore'
+import { isApiError } from '../auth/AuthContext'
 import type { KycLevelStatus } from '../types'
 
 const statusStyles: Record<KycLevelStatus, { badge: string; border: string }> = {
@@ -21,8 +21,17 @@ const statusLabel: Record<KycLevelStatus, string> = {
 
 export default function KycPage() {
   const user = useAppStore((s) => s.user)
+  const kycLevels = useAppStore((s) => s.kycLevels)
   const toggleSecurity = useAppStore((s) => s.toggleSecurity)
   const pushToast = useAppStore((s) => s.pushToast)
+
+  async function handleToggle(key: 'pinEnabled' | 'twoFaEnabled') {
+    try {
+      await toggleSecurity(key)
+    } catch (err) {
+      pushToast({ title: 'Échec', description: isApiError(err) ? err.message : 'Réessayez.', tone: 'error' })
+    }
+  }
 
   return (
     <>
@@ -70,14 +79,14 @@ export default function KycPage() {
                 <p className="text-sm font-medium text-slate-800">Code PIN</p>
                 <p className="text-xs text-slate-400">Requis pour valider vos transactions</p>
               </div>
-              <ToggleSwitch checked={user.pinEnabled} onChange={() => toggleSecurity('pinEnabled')} />
+              <ToggleSwitch checked={user.pinEnabled} onChange={() => handleToggle('pinEnabled')} />
             </div>
             <div className="flex items-center justify-between py-3.5">
               <div>
                 <p className="text-sm font-medium text-slate-800">Authentification 2FA (SMS)</p>
                 <p className="text-xs text-slate-400">Code de vérification envoyé par SMS</p>
               </div>
-              <ToggleSwitch checked={user.twoFaEnabled} onChange={() => toggleSecurity('twoFaEnabled')} />
+              <ToggleSwitch checked={user.twoFaEnabled} onChange={() => handleToggle('twoFaEnabled')} />
             </div>
           </div>
         </Card>

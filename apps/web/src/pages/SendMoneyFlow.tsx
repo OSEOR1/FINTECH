@@ -9,6 +9,7 @@ import Avatar from '../components/ui/Avatar'
 import Stepper from '../components/ui/Stepper'
 import PinPad from '../components/ui/PinPad'
 import { useAppStore } from '../store/useAppStore'
+import { isApiError } from '../auth/AuthContext'
 import { dailyTransferLimit, transferFee } from '../data/mockData'
 import { formatCFA } from '../lib/format'
 import type { Contact } from '../types'
@@ -25,7 +26,6 @@ export default function SendMoneyFlow() {
   const contacts = useAppStore((s) => s.contacts)
   const user = useAppStore((s) => s.user)
   const sendMoney = useAppStore((s) => s.sendMoney)
-  const addContact = useAppStore((s) => s.addContact)
 
   const preselectedId = (location.state as { contactId?: string } | null)?.contactId
 
@@ -42,6 +42,8 @@ export default function SendMoneyFlow() {
 
   const [otp, setOtp] = useState('')
   const [otpError, setOtpError] = useState(false)
+  const [apiError, setApiError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [secondsLeft, setSecondsLeft] = useState(272)
 
   const [result, setResult] = useState<{ ref: string; total: number; recipient: Contact } | null>(null)
@@ -90,29 +92,48 @@ export default function SendMoneyFlow() {
     setSecondsLeft(272)
   }
 
-  function handleValidateOtp() {
-    if (otp.length !== 6) return
+  async function handleValidateOtp() {
+    if (otp.length !== 6 || submitting) return
     if (otp !== CORRECT_OTP) {
       setOtpError(true)
       return
     }
-    const recipient: Contact =
-      matchedContact ?? addContact({ name: newName.trim(), phone: phone.trim(), accountRef: 'Nouveau contact' })
-    const { ref, total: totalDebited } = sendMoney({ contact: recipient, amount: amountNum, motif })
-    setResult({ ref, total: totalDebited, recipient })
-    setStep(4)
+    setApiError('')
+    setSubmitting(true)
+    try {
+      const { ref, total: totalDebited, contact } = await sendMoney({
+        phone: phone.trim(),
+        name: newName.trim(),
+        amount: amountNum,
+        motif,
+      })
+      setResult({ ref, total: totalDebited, recipient: contact })
+      setStep(4)
+    } catch (err) {
+      setApiError(isApiError(err) ? err.message : 'Impossible de finaliser le transfert. Réessayez.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
-  function handleDownloadReceipt() {
+  async function handleDownloadReceipt() {
     if (!result) return
-    const content = `easyExchange — Reçu de transfert\n\nRéférence : ${result.ref}\nDestinataire : ${result.recipient.name} (${result.recipient.phone})\nMontant : ${formatCFA(amountNum)}\nFrais : ${formatCFA(transferFee)}\nTotal débité : ${formatCFA(result.total)}\nDate : ${new Date().toLocaleString('fr-FR')}\n`
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `recu-${result.ref}.txt`
-    a.click()
-    URL.revokeObjectURL(url)
+    const { downloadReceiptPdf } = await import('../lib/receipt')
+    downloadReceiptPdf({
+      documentTitle: 'Reçu de transfert',
+      reference: result.ref,
+      amountLabel: 'Montant envoyé',
+      amount: amountNum,
+      accountHolder: user.name,
+      accountNumber: user.accountNumber,
+      rows: [
+        { label: 'Destinataire', value: result.recipient.name },
+        { label: 'Téléphone', value: result.recipient.phone },
+        ...(motif.trim() ? [{ label: 'Motif', value: motif.trim() }] : []),
+        { label: 'Frais de transfert', value: formatCFA(transferFee) },
+        { label: 'Total débité', value: formatCFA(result.total) },
+      ],
+    })
   }
 
   function handleBack() {
@@ -364,14 +385,15 @@ export default function SendMoneyFlow() {
                 />
               </div>
               {otpError && <p className="mt-2 text-xs font-medium text-rose-500">Code incorrect. Réessayez.</p>}
+              {apiError && <p className="mt-2 text-xs font-medium text-rose-500">{apiError}</p>}
               <p className="mt-1 text-xs text-slate-400">indice : 123456</p>
 
               <p className="mt-4 text-sm text-slate-500">
                 Expire dans <span className="font-semibold text-slate-700">{minutes}:{seconds}</span>
               </p>
 
-              <Button fullWidth className="mt-5" onClick={handleValidateOtp} disabled={otp.length !== 6}>
-                Valider le code
+              <Button fullWidth className="mt-5" onClick={handleValidateOtp} disabled={otp.length !== 6 || submitting}>
+                {submitting ? 'Un instant...' : 'Valider le code'}
               </Button>
 
               <button
@@ -379,6 +401,7 @@ export default function SendMoneyFlow() {
                   setSecondsLeft(272)
                   setOtp('')
                   setOtpError(false)
+                  setApiError('')
                 }}
                 className="mt-4 text-sm text-slate-500"
               >
