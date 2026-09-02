@@ -5,50 +5,62 @@ const features = [
   {
     icon: Send,
     title: 'Transferts instantanés',
-    desc: "Envoyez de l'argent à vos proches en quelques secondes, avec des frais fixes affichés à l'avance.",
-    color: 'bg-emerald-50 text-emerald-600',
-    ring: 'group-hover:ring-emerald-200',
+    desc: "Envoyez de l'argent à vos proches en quelques secondes, frais fixes affichés à l'avance.",
+    bg: 'bg-brand-600',
+    text: 'text-white',
+    iconBg: 'bg-white/15',
+    span: 'sm:col-span-2',
   },
   {
     icon: Wallet,
     title: 'Recharge mobile money',
-    desc: 'Rechargez votre compte via Flooz, T-Money ou Wave, directement depuis l\'application.',
-    color: 'bg-brand-50 text-brand-600',
-    ring: 'group-hover:ring-brand-200',
+    desc: 'Flooz, T-Money ou Wave, directement depuis l\'application.',
+    bg: 'bg-emerald-100',
+    text: 'text-emerald-950',
+    iconBg: 'bg-emerald-200/70',
+    span: '',
   },
   {
     icon: Receipt,
     title: 'Paiement de factures',
-    desc: 'Réglez vos factures CEET, eau et internet en un instant, sans faire la queue.',
-    color: 'bg-amber-50 text-amber-600',
-    ring: 'group-hover:ring-amber-200',
+    desc: 'CEET, eau, internet — réglées en un instant, sans faire la queue.',
+    bg: 'bg-amber-100',
+    text: 'text-amber-950',
+    iconBg: 'bg-amber-200/70',
+    span: '',
   },
   {
     icon: Smartphone,
     title: 'Crédit & forfaits',
-    desc: 'Achetez du crédit de communication ou un forfait data pour Togocel et Moov.',
-    color: 'bg-indigo-50 text-indigo-600',
-    ring: 'group-hover:ring-indigo-200',
+    desc: 'Crédit de communication ou forfait data pour Togocel et Moov.',
+    bg: 'bg-violet-100',
+    text: 'text-violet-950',
+    iconBg: 'bg-violet-200/70',
+    span: '',
   },
   {
     icon: ShieldCheck,
     title: 'KYC & sécurité',
-    desc: "Vérification d'identité par étapes, code PIN et authentification 2FA par SMS.",
-    color: 'bg-rose-50 text-rose-600',
-    ring: 'group-hover:ring-rose-200',
+    desc: "Vérification par étapes, code PIN et authentification 2FA par SMS.",
+    bg: 'bg-rose-100',
+    text: 'text-rose-950',
+    iconBg: 'bg-rose-200/70',
+    span: '',
   },
   {
     icon: CreditCard,
     title: 'Retraits flexibles',
-    desc: 'Retirez vos fonds vers mobile money ou votre compte bancaire, à tout moment.',
-    color: 'bg-sky-50 text-sky-600',
-    ring: 'group-hover:ring-sky-200',
+    desc: 'Vers mobile money ou compte bancaire, à tout moment.',
+    bg: 'bg-sky-100',
+    text: 'text-sky-950',
+    iconBg: 'bg-sky-200/70',
+    span: '',
   },
 ]
 
 export default function Features() {
   return (
-    <section id="fonctionnalites" className="bg-slate-50 py-24">
+    <section id="fonctionnalites" className="bg-white py-24">
       <div className="mx-auto max-w-6xl px-5 sm:px-8">
         <Reveal className="max-w-xl">
           <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
@@ -59,19 +71,21 @@ export default function Features() {
           </p>
         </Reveal>
 
-        <div className="mt-12 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-3">
           {features.map((f, i) => (
-            <Reveal key={f.title} delay={i * 70}>
+            <Reveal key={f.title} delay={i * 70} className={f.span}>
               <div
-                className={`group h-full rounded-2xl border border-slate-100 bg-white p-6 ring-1 ring-transparent transition-all duration-300 hover:-translate-y-1 hover:border-transparent hover:shadow-xl hover:shadow-slate-200/60 ${f.ring}`}
+                className={`group h-full rounded-3xl ${f.bg} p-6 transition-transform duration-300 hover:-translate-y-1`}
               >
                 <div
-                  className={`flex h-11 w-11 items-center justify-center rounded-xl ${f.color} transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3`}
+                  className={`flex h-11 w-11 items-center justify-center rounded-xl ${f.iconBg} transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3`}
                 >
-                  <f.icon className="h-5 w-5" />
+                  <f.icon className={`h-5 w-5 ${f.text}`} />
                 </div>
-                <p className="mt-4 text-base font-semibold text-slate-900">{f.title}</p>
-                <p className="mt-1.5 text-sm text-slate-500">{f.desc}</p>
+                <p className={`mt-4 text-lg font-bold ${f.text}`}>{f.title}</p>
+                <p className={`mt-1.5 text-sm ${f.text} ${f.bg === 'bg-brand-600' ? 'opacity-80' : 'opacity-70'}`}>
+                  {f.desc}
+                </p>
               </div>
             </Reveal>
           ))}

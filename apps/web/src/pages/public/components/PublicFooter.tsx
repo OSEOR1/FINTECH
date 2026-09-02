@@ -1,17 +1,18 @@
 import { Wallet2 } from 'lucide-react'
+import PlayStoreBadge from './PlayStoreBadge'
 
 const columns = [
   {
-    title: 'Produit',
+    title: 'Particuliers',
     links: ['Transferts', 'Recharge mobile money', 'Paiement de factures', 'Crédit & forfaits'],
+  },
+  {
+    title: 'Entreprises',
+    links: ['Encaisser des paiements', 'Comptes multi-utilisateurs', 'API & intégrations', 'Tarifs professionnels'],
   },
   {
     title: 'Entreprise',
     links: ['À propos', 'Carrières', 'Presse', 'Contact'],
-  },
-  {
-    title: 'Ressources',
-    links: ['Centre d’aide', 'Sécurité', 'Tarifs', 'Statut du service'],
   },
 ]
 
@@ -19,17 +20,20 @@ export default function PublicFooter() {
   return (
     <footer className="bg-slate-950">
       <div className="mx-auto max-w-6xl px-5 py-16 sm:px-8">
-        <div className="grid grid-cols-2 gap-8 sm:grid-cols-4">
-          <div className="col-span-2 sm:col-span-1">
+        <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="lg:col-span-2">
             <div className="flex items-center gap-2">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white">
                 <Wallet2 className="h-4 w-4" />
               </div>
               <span className="text-[15px] font-bold text-white">easyExchange</span>
             </div>
-            <p className="mt-3 max-w-[220px] text-sm text-slate-400">
-              L'argent mobile, en plus simple. Transférez, payez et rechargez en toute confiance.
+            <p className="mt-3 max-w-[260px] text-sm text-slate-400">
+              L'argent mobile, en plus simple. Pour les particuliers comme pour les entreprises.
             </p>
+            <div className="mt-5">
+              <PlayStoreBadge variant="light" />
+            </div>
           </div>
           {columns.map((col) => (
             <div key={col.title}>

@@ -1,66 +1,91 @@
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Sparkles } from 'lucide-react'
-import GradientMesh from '../components/GradientMesh'
-import PhoneMockup from '../components/PhoneMockup'
-import Reveal from '../components/Reveal'
+import { ArrowRight, ShieldCheck, Zap } from 'lucide-react'
+import PlayStoreBadge from '../components/PlayStoreBadge'
+import type { LandingMode } from './types'
 
-export default function Hero() {
+const content: Record<
+  LandingMode,
+  {
+    headline: [string, string]
+    subtext: string
+    primaryCta: string
+    photo: string
+    photoAlt: string
+    widget: { eyebrow: string; value: string; action: string }
+  }
+> = {
+  personal: {
+    headline: ['Votre argent,', 'enfin simple.'],
+    subtext:
+      "Transferts, factures, recharge mobile money et crédit — tout dans une seule application, avec des frais fixes affichés avant chaque envoi.",
+    primaryCta: 'Ouvrir un compte gratuit',
+    photo: '/images/landing/hero-man-card.jpg',
+    photoAlt: 'Un client easyExchange souriant, carte bancaire à la main',
+    widget: { eyebrow: 'Solde disponible', value: '245 800 FCFA', action: 'Voir mon compte' },
+  },
+  business: {
+    headline: ['Faites grandir', 'votre entreprise.'],
+    subtext:
+      "Donnez à vos clients une nouvelle façon de payer. easyExchange Entreprise encaisse le mobile money, les cartes et les virements, avec un tableau de bord complet pour votre équipe.",
+    primaryCta: 'Créer un compte professionnel',
+    photo: '/images/landing/business-team.jpg',
+    photoAlt: 'Une équipe dirigeante togolaise en réunion',
+    widget: { eyebrow: 'Paiements encaissés', value: '142 500 FCFA', action: 'Voir le tableau de bord' },
+  },
+}
+
+export default function Hero({ mode }: { mode: LandingMode }) {
   const navigate = useNavigate()
+  const c = content[mode]
 
   return (
-    <section className="relative overflow-hidden bg-white">
-      <GradientMesh variant="light" />
+    <section className="relative h-[820px] w-full overflow-hidden sm:h-[760px]">
+      <img src={c.photo} alt={c.photoAlt} className="absolute inset-0 h-full w-full object-cover object-[center_30%]" />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/10 to-black/45" />
+      <div className="absolute inset-0 bg-gradient-to-r from-black/30 via-transparent to-transparent" />
 
-      <div className="relative mx-auto grid max-w-6xl grid-cols-1 items-center gap-16 px-5 pb-20 pt-16 sm:px-8 sm:pb-28 sm:pt-24 lg:grid-cols-2 lg:pt-28">
-        <Reveal>
-          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/80 px-3.5 py-1.5 text-xs font-semibold text-slate-600 shadow-sm backdrop-blur">
-            <Sparkles className="h-3.5 w-3.5 text-brand-600" />
-            Agréé et régulé au Togo
-          </div>
-          <h1 className="text-[2.75rem] font-extrabold leading-[1.05] tracking-tight text-slate-900 sm:text-6xl lg:text-[4rem]">
-            L'infrastructure
-            <br />
-            <span className="bg-gradient-to-r from-brand-600 via-violet-600 to-fuchsia-500 bg-clip-text text-transparent">
-              financière
-            </span>{' '}
-            de votre quotidien.
-          </h1>
-          <p className="mt-6 max-w-lg text-lg leading-relaxed text-slate-600">
-            Transferts, factures, recharge mobile money et crédit — une seule application, des frais fixes affichés
-            avant chaque envoi, et de l'argent qui arrive en quelques secondes.
-          </p>
-          <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-            <button
-              onClick={() => navigate('/inscription')}
-              className="group inline-flex items-center justify-center gap-2 rounded-full bg-slate-900 px-7 py-3.5 text-sm font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-brand-700 hover:shadow-lg hover:shadow-brand-600/25"
-            >
-              Créer un compte gratuit
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-            </button>
-            <button
-              onClick={() => navigate('/connexion')}
-              className="inline-flex items-center justify-center rounded-full border border-slate-200 bg-white px-7 py-3.5 text-sm font-semibold text-slate-700 transition-colors duration-200 hover:border-slate-300 hover:bg-slate-50"
-            >
-              J'ai déjà un compte
-            </button>
-          </div>
-          <p className="mt-6 text-xs text-slate-400">Sans frais d'ouverture · Aucune carte bancaire requise</p>
-        </Reveal>
+      <div className="relative mx-auto flex h-full max-w-6xl flex-col justify-center px-5 pt-16 sm:px-8">
+        <h1 className="max-w-2xl text-[3.2rem] font-extrabold leading-[0.98] tracking-tight text-white sm:text-7xl lg:text-[5.5rem]">
+          {c.headline[0]}
+          <br />
+          {c.headline[1]}
+        </h1>
+        <p className="mt-6 max-w-md text-lg leading-relaxed text-white/85">{c.subtext}</p>
 
-        <Reveal delay={150} className="relative flex justify-center lg:justify-end">
-          <div className="pointer-events-none absolute -inset-10 -z-10 rounded-full bg-gradient-to-br from-brand-100 via-violet-50 to-transparent blur-2xl" />
-          <PhoneMockup className="animate-float" />
-          <div className="animate-float-slow absolute -left-10 -top-6 hidden w-40 rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xl sm:block">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Transfert envoyé</p>
-            <p className="mt-1 text-base font-extrabold text-emerald-600">+25 000 FCFA</p>
-            <p className="text-[10px] text-slate-400">Koffi Mensah · à l'instant</p>
-          </div>
-          <div className="animate-float absolute -right-4 bottom-16 hidden w-36 rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xl sm:block">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Frais fixes</p>
-            <p className="mt-1 text-base font-extrabold text-slate-900">250 FCFA</p>
-            <p className="text-[10px] text-slate-400">Quel que soit le montant</p>
-          </div>
-        </Reveal>
+        <div className="mt-8 flex flex-wrap items-center gap-4">
+          <button
+            onClick={() => navigate('/inscription')}
+            className="group inline-flex items-center justify-center gap-2 rounded-full bg-slate-950 px-7 py-3.5 text-sm font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/30"
+          >
+            {c.primaryCta}
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+          </button>
+          <PlayStoreBadge variant="light" />
+        </div>
+      </div>
+
+      {/* Embedded account-preview widget, sitting inside the photo like on revolut.com */}
+      <div className="absolute bottom-24 right-5 hidden w-64 rounded-3xl border border-white/25 bg-white/10 p-6 text-center backdrop-blur-md sm:right-8 sm:block lg:right-16">
+        <p className="text-xs font-medium uppercase tracking-wide text-white/70">{c.widget.eyebrow}</p>
+        <p className="mt-2 text-3xl font-extrabold text-white">{c.widget.value}</p>
+        <button
+          onClick={() => navigate('/inscription')}
+          className="mt-4 w-full rounded-full bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 transition-transform hover:-translate-y-0.5"
+        >
+          {c.widget.action}
+        </button>
+      </div>
+
+      {/* Trust badges, bottom-left over the photo */}
+      <div className="absolute bottom-6 left-5 flex flex-wrap gap-2.5 sm:left-8">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          Agréé et régulé au Togo
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md">
+          <Zap className="h-3.5 w-3.5" />
+          Transferts instantanés
+        </span>
       </div>
     </section>
   )
