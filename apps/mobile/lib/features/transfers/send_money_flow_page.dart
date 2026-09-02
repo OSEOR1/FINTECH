@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/format/formatters.dart';
+import '../../core/api/api_exception.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_avatar.dart';
 import '../../core/widgets/pin_pad.dart';
@@ -44,6 +45,11 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
 
   String _otp = '';
   bool _otpError = false;
+
+  /// Message from the API when the transfer itself is refused (insufficient
+  /// balance, daily cap, server unreachable) — distinct from a wrong OTP.
+  String? _submitError;
+  bool _submitting = false;
   int _secondsLeft = 272;
   Timer? _timer;
 
@@ -161,18 +167,36 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
       return;
     }
     _timer?.cancel();
-    final matched = _matchedContact(appState);
-    Contact recipient;
-    if (matched != null) {
-      recipient = matched;
-    } else {
-      recipient = await appState.addContact(name: _nameCtrl.text.trim(), phone: _phoneCtrl.text.trim());
-    }
-    final result = await appState.sendMoney(contact: recipient, amount: _amountNum, motif: _motifCtrl.text.trim());
     setState(() {
-      _result = (ref: result.ref, total: result.total, recipient: recipient);
-      _step = 4;
+      _submitting = true;
+      _submitError = null;
     });
+
+    try {
+      final matched = _matchedContact(appState);
+      final recipient = matched ??
+          await appState.addContact(name: _nameCtrl.text.trim(), phone: _phoneCtrl.text.trim());
+      final result =
+          await appState.sendMoney(contact: recipient, amount: _amountNum, motif: _motifCtrl.text.trim());
+      if (!mounted) return;
+      setState(() {
+        _result = (ref: result.ref, total: result.total, recipient: recipient);
+        _submitting = false;
+        _step = 4;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _submitError = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _submitError = 'Transfert impossible pour le moment.';
+      });
+    }
   }
 
   @override
@@ -444,6 +468,27 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
             padding: EdgeInsets.only(top: 8),
             child: Text('Code incorrect. Réessayez.', style: TextStyle(color: AppColors.rose600, fontSize: 12)),
           ),
+        if (_submitError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(color: AppColors.rose50, borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.error_outline_rounded, size: 16, color: AppColors.rose600),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _submitError!,
+                      style: const TextStyle(color: AppColors.rose600, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         const SizedBox(height: 6),
         const Text('indice : 123456', style: TextStyle(color: AppColors.slate400, fontSize: 11.5)),
         const SizedBox(height: 14),
@@ -460,8 +505,14 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
         SizedBox(
           width: double.infinity,
           child: ElevatedButton(
-            onPressed: _otp.length == 6 ? () => _validateOtp(appState) : null,
-            child: const Text('Valider le code'),
+            onPressed: (_otp.length == 6 && !_submitting) ? () => _validateOtp(appState) : null,
+            child: _submitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Text('Valider le code'),
           ),
         ),
         const SizedBox(height: 14),

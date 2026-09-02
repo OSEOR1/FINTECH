@@ -1,0 +1,142 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../config/app_config.dart';
+import 'api_exception.dart';
+import 'token_storage.dart';
+
+/// Thin JSON client over the Spring Boot API.
+///
+/// Mirrors the web app's `apiClient.ts` + `authorizedRequest.ts` pair: it
+/// attaches the bearer token, and on a 401 it refreshes the access token
+/// once and replays the request before giving up. Concurrent 401s share a
+/// single refresh call so a screen firing seven parallel reads (as
+/// [AppState.refresh] does) cannot stampede the refresh endpoint.
+class ApiClient {
+  ApiClient({required this.tokens, http.Client? httpClient, this.onSessionExpired})
+      : _http = httpClient ?? http.Client();
+
+  final TokenStorage tokens;
+  final http.Client _http;
+
+  /// Invoked when the refresh token is itself rejected — the session is over
+  /// and the UI should return to the login screen.
+  final void Function()? onSessionExpired;
+
+  Future<void>? _pendingRefresh;
+
+  static const _timeout = Duration(seconds: 20);
+
+  Uri _uri(String path) => Uri.parse('${AppConfig.apiBaseUrl}$path');
+
+  Map<String, String> _headers({bool withAuth = true}) {
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    final token = tokens.accessToken;
+    if (withAuth && token != null) headers['Authorization'] = 'Bearer $token';
+    return headers;
+  }
+
+  Future<dynamic> get(String path) => _send('GET', path);
+
+  Future<dynamic> post(String path, {Object? body, bool withAuth = true}) =>
+      _send('POST', path, body: body, withAuth: withAuth);
+
+  Future<dynamic> patch(String path, {Object? body}) => _send('PATCH', path, body: body);
+
+  Future<dynamic> _send(
+    String method,
+    String path, {
+    Object? body,
+    bool withAuth = true,
+    bool isRetry = false,
+  }) async {
+    final response = await _raw(method, path, body: body, withAuth: withAuth);
+
+    if (response.statusCode == 401 && withAuth && !isRetry && tokens.refreshToken != null) {
+      final refreshed = await _refreshOnce();
+      if (refreshed) {
+        return _send(method, path, body: body, withAuth: withAuth, isRetry: true);
+      }
+    }
+
+    return _decode(response);
+  }
+
+  Future<http.Response> _raw(String method, String path, {Object? body, bool withAuth = true}) async {
+    final uri = _uri(path);
+    final headers = _headers(withAuth: withAuth);
+    final encoded = body == null ? null : jsonEncode(body);
+
+    try {
+      final future = switch (method) {
+        'GET' => _http.get(uri, headers: headers),
+        'POST' => _http.post(uri, headers: headers, body: encoded),
+        'PATCH' => _http.patch(uri, headers: headers, body: encoded),
+        'DELETE' => _http.delete(uri, headers: headers, body: encoded),
+        _ => throw ArgumentError('Méthode HTTP non supportée: $method'),
+      };
+      return await future.timeout(_timeout);
+    } on TimeoutException {
+      throw ApiException(0, 'Le serveur met trop de temps à répondre.');
+    } catch (_) {
+      throw ApiException(0, 'Impossible de joindre le serveur. Vérifiez votre connexion.');
+    }
+  }
+
+  /// Refreshes the access token, coalescing concurrent callers onto one
+  /// in-flight request. Returns false when the refresh token is dead.
+  Future<bool> _refreshOnce() async {
+    _pendingRefresh ??= _doRefresh().whenComplete(() => _pendingRefresh = null);
+    await _pendingRefresh;
+    return tokens.accessToken != null;
+  }
+
+  Future<void> _doRefresh() async {
+    final refresh = tokens.refreshToken;
+    if (refresh == null) return;
+    final response = await _raw('POST', '/auth/token/refresh/', body: {'refresh': refresh}, withAuth: false);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final data = _decode(response);
+      if (data is Map && data['access'] is String) {
+        await tokens.saveAccess(data['access'] as String);
+        return;
+      }
+    }
+    await tokens.clear();
+    onSessionExpired?.call();
+  }
+
+  dynamic _decode(http.Response response) {
+    final body = response.body;
+    dynamic data;
+    if (body.isNotEmpty) {
+      try {
+        data = jsonDecode(body);
+      } catch (_) {
+        data = null;
+      }
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) return data;
+
+    throw ApiException(response.statusCode, _errorMessage(data), data: data);
+  }
+
+  /// Unwraps the backend's two error shapes: `{"detail": "..."}` for business
+  /// errors, and `{"field": ["msg", ...]}` for bean-validation failures.
+  static String _errorMessage(dynamic data) {
+    if (data is Map) {
+      final detail = data['detail'];
+      if (detail is String && detail.isNotEmpty) return detail;
+      for (final value in data.values) {
+        if (value is List && value.isNotEmpty && value.first is String) return value.first as String;
+        if (value is String && value.isNotEmpty) return value;
+      }
+    }
+    return 'Une erreur est survenue.';
+  }
+
+  void close() => _http.close();
+}

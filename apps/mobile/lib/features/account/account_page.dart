@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_avatar.dart';
 import '../../core/widgets/app_card.dart';
 import '../../state/app_state.dart';
+import '../../state/auth_state.dart';
 
 class AccountPage extends StatelessWidget {
   const AccountPage({super.key});
@@ -87,15 +88,47 @@ class AccountPage extends StatelessWidget {
               icon: Icons.logout_rounded,
               label: 'Se déconnecter',
               danger: true,
-              onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Vous avez été déconnecté (démo).')),
-              ),
+              onTap: () => _confirmLogout(context),
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// Clearing the session drops every cached balance and transaction, so it
+/// asks first rather than firing on a stray tap.
+Future<void> _confirmLogout(BuildContext context) async {
+  final auth = context.read<AuthState>();
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: const Text('Se déconnecter ?', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+      content: const Text(
+        'Vous devrez saisir à nouveau vos identifiants pour accéder à votre compte.',
+        style: TextStyle(fontSize: 13.5, color: AppColors.slate600),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Annuler', style: TextStyle(color: AppColors.slate500)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text(
+            'Se déconnecter',
+            style: TextStyle(color: AppColors.rose600, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  // The router redirect sends us back to /connexion as soon as the session
+  // clears, so there is no navigation to do here.
+  if (confirmed == true) await auth.logout();
 }
 
 class _MenuTile extends StatelessWidget {

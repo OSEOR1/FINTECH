@@ -154,7 +154,7 @@ class _SecurityRow extends StatelessWidget {
           Switch(
             value: value,
             onChanged: (_) => onChanged(),
-            activeColor: Colors.white,
+            activeThumbColor: Colors.white,
             activeTrackColor: AppColors.brand600,
           ),
         ],
