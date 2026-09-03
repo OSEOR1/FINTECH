@@ -11,4 +11,6 @@ public interface ContactRepository extends JpaRepository<Contact, Long> {
     List<Contact> findByOwnerOrderByNameAsc(User owner);
 
     Optional<Contact> findByOwnerAndPhone(User owner, String phone);
+
+    void deleteByOwner(User owner);
 }

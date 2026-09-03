@@ -1,20 +1,27 @@
 import { create } from 'zustand'
 import {
   apiBuyPlan,
+  apiCreateInvoice,
+  apiGenerateApiKey,
+  apiInviteTeamMember,
   apiPayInvoice,
   apiRecharge,
+  apiRemoveTeamMember,
+  apiRevokeApiKey,
   apiToggleSecurity,
   apiTransfer,
   apiUpdateProfile,
   apiWithdraw,
+  fetchApiKeys,
   fetchContacts,
   fetchInvoices,
   fetchKycLevels,
   fetchMe,
   fetchOperators,
+  fetchTeamMembers,
   fetchTransactions,
 } from '../api/walletApi'
-import type { Contact, Invoice, KycLevel, Operator, Transaction, UserProfile } from '../types'
+import type { ApiKeyItem, Contact, Invoice, KycLevel, NewApiKey, Operator, TeamMember, Transaction, UserProfile } from '../types'
 
 interface ToastMessage {
   id: string
@@ -36,6 +43,8 @@ const emptyUser: UserProfile = {
   twoFaEnabled: true,
   notificationsEnabled: true,
   language: 'Français',
+  accountType: 'personal',
+  companyName: null,
 }
 
 interface AppState {
@@ -45,6 +54,8 @@ interface AppState {
   invoices: Invoice[]
   operators: Operator[]
   kycLevels: KycLevel[]
+  teamMembers: TeamMember[]
+  apiKeys: ApiKeyItem[]
   toasts: ToastMessage[]
 
   /** Fetches the whole authenticated snapshot from the backend in parallel.
@@ -60,10 +71,15 @@ interface AppState {
   }>
   recharge: (params: { method: string; amount: number }) => Promise<{ ref: string }>
   withdraw: (params: { method: string; amount: number }) => Promise<{ ref: string; total: number }>
-  payInvoice: (invoiceId: string) => Promise<{ ref: string } | undefined>
+  payInvoice: (invoiceId: string, paymentMethod?: string) => Promise<{ ref: string } | undefined>
+  addInvoice: (params: { provider: string; category: string; label?: string; amount: number; dueDate: string }) => Promise<void>
   buyPlan: (planId: string) => Promise<{ ref: string } | undefined>
   toggleSecurity: (key: 'pinEnabled' | 'twoFaEnabled' | 'notificationsEnabled') => Promise<void>
   updateProfile: (partial: Partial<Pick<UserProfile, 'name' | 'email' | 'phone' | 'language'>>) => Promise<void>
+  inviteTeamMember: (params: { name: string; email: string; role: string }) => Promise<void>
+  removeTeamMember: (id: string) => Promise<void>
+  generateApiKey: (label: string) => Promise<NewApiKey>
+  revokeApiKey: (id: string) => Promise<void>
   pushToast: (toast: Omit<ToastMessage, 'id'>) => void
   dismissToast: (id: string) => void
 }
@@ -75,22 +91,36 @@ export const useAppStore = create<AppState>((set, get) => ({
   invoices: [],
   operators: [],
   kycLevels: [],
+  teamMembers: [],
+  apiKeys: [],
   toasts: [],
 
   loadAll: async () => {
-    const [user, contacts, transactions, invoices, operators, kycLevels] = await Promise.all([
+    const [user, contacts, transactions, invoices, operators, kycLevels, teamMembers, apiKeys] = await Promise.all([
       fetchMe(),
       fetchContacts(),
       fetchTransactions(),
       fetchInvoices(),
       fetchOperators(),
       fetchKycLevels(),
+      fetchTeamMembers(),
+      fetchApiKeys(),
     ])
-    set({ user, contacts, transactions, invoices, operators, kycLevels })
+    set({ user, contacts, transactions, invoices, operators, kycLevels, teamMembers, apiKeys })
   },
 
   reset: () => {
-    set({ user: emptyUser, contacts: [], transactions: [], invoices: [], operators: [], kycLevels: [], toasts: [] })
+    set({
+      user: emptyUser,
+      contacts: [],
+      transactions: [],
+      invoices: [],
+      operators: [],
+      kycLevels: [],
+      teamMembers: [],
+      apiKeys: [],
+      toasts: [],
+    })
   },
 
   sendMoney: async ({ phone, name, amount, motif }) => {
@@ -122,8 +152,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     return { ref, total: total ?? amount }
   },
 
-  payInvoice: async (invoiceId) => {
-    const { ref, user, transaction } = await apiPayInvoice(invoiceId)
+  payInvoice: async (invoiceId, paymentMethod) => {
+    const { ref, user, transaction } = await apiPayInvoice(invoiceId, paymentMethod)
     set((state) => ({
       user,
       invoices: state.invoices.map((i) => (i.id === invoiceId ? { ...i, status: 'paid' } : i)),
@@ -131,6 +161,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     }))
     get().pushToast({ title: 'Facture payée', description: transaction.label, tone: 'success' })
     return { ref }
+  },
+
+  addInvoice: async (params) => {
+    const invoice = await apiCreateInvoice(params)
+    set((state) => ({ invoices: [invoice, ...state.invoices] }))
+    get().pushToast({ title: 'Facture ajoutée', description: invoice.label, tone: 'success' })
   },
 
   buyPlan: async (planId) => {
@@ -149,6 +185,35 @@ export const useAppStore = create<AppState>((set, get) => ({
     const user = await apiUpdateProfile(partial)
     set({ user })
     get().pushToast({ title: 'Profil mis à jour', tone: 'success' })
+  },
+
+  inviteTeamMember: async ({ name, email, role }) => {
+    const member = await apiInviteTeamMember({ name, email, role })
+    set((state) => ({ teamMembers: [member, ...state.teamMembers] }))
+    get().pushToast({ title: 'Invitation envoyée', description: `${name} a été ajouté(e) à l'équipe`, tone: 'success' })
+  },
+
+  removeTeamMember: async (id) => {
+    await apiRemoveTeamMember(id)
+    set((state) => ({ teamMembers: state.teamMembers.filter((m) => m.id !== id) }))
+    get().pushToast({ title: 'Membre retiré', tone: 'info' })
+  },
+
+  generateApiKey: async (label) => {
+    const key = await apiGenerateApiKey(label)
+    // Only the returned object (read by the caller to show the "copy it
+    // now" dialog) carries the plaintext value — the copy kept in ongoing
+    // app state stays masked, like every other key fetched from the API.
+    const { id, label: keyLabel, masked, active, createdAt } = key
+    set((state) => ({ apiKeys: [{ id, label: keyLabel, masked, active, createdAt }, ...state.apiKeys] }))
+    get().pushToast({ title: 'Clé générée', description: 'Copiez-la maintenant, elle ne sera plus affichée', tone: 'success' })
+    return key
+  },
+
+  revokeApiKey: async (id) => {
+    await apiRevokeApiKey(id)
+    set((state) => ({ apiKeys: state.apiKeys.filter((k) => k.id !== id) }))
+    get().pushToast({ title: 'Clé révoquée', tone: 'info' })
   },
 
   pushToast: (toast) => {

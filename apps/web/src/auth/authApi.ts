@@ -5,6 +5,8 @@ export interface RegisterPayload {
   email: string
   phone: string
   password: string
+  accountType?: 'personal' | 'business'
+  companyName?: string
 }
 
 export interface LoginPayload {
@@ -21,7 +23,17 @@ interface TokenPair {
  * created user, but the store re-fetches the canonical profile via
  * {@link import('../api/walletApi').fetchMe} right after, so it's ignored here. */
 export async function registerRequest(payload: RegisterPayload): Promise<TokenPair> {
-  return apiRequest('/auth/register/', { method: 'POST', body: payload })
+  return apiRequest('/auth/register/', {
+    method: 'POST',
+    body: {
+      name: payload.name,
+      email: payload.email,
+      phone: payload.phone,
+      password: payload.password,
+      account_type: payload.accountType,
+      company_name: payload.companyName,
+    },
+  })
 }
 
 export async function loginRequest(payload: LoginPayload): Promise<TokenPair> {

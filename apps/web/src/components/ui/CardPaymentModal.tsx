@@ -5,6 +5,7 @@ import Button from './Button'
 import { formatCFA } from '../../lib/format'
 import { isApiError } from '../../auth/AuthContext'
 import { useAppStore } from '../../store/useAppStore'
+import { useT } from '../../i18n/I18nContext'
 
 interface CardPaymentModalProps {
   open: boolean
@@ -74,6 +75,7 @@ export default function CardPaymentModal({
   confirmLabel = 'Payer',
   onConfirm,
 }: CardPaymentModalProps) {
+  const t = useT()
   const user = useAppStore((s) => s.user)
 
   const [brand, setBrand] = useState<CardBrand | null>(null)
@@ -155,7 +157,7 @@ export default function CardPaymentModal({
         setStep('success')
       }
     } catch (err) {
-      setApiErrorMessage(isApiError(err) ? err.message : 'Le paiement a échoué. Réessayez.')
+      setApiErrorMessage(isApiError(err) ? t(err.message) : t('Le paiement a échoué. Réessayez.'))
     } finally {
       setSubmitting(false)
     }
@@ -184,7 +186,7 @@ export default function CardPaymentModal({
         <div>
           <div className="mb-4 rounded-xl bg-slate-50 p-4">
             <div className="flex items-center justify-between text-sm">
-              <span className="text-slate-500">{summaryLabel}</span>
+              <span className="text-slate-500">{t(summaryLabel)}</span>
               <span className="font-semibold text-slate-900">{formatCFA(amount)}</span>
             </div>
           </div>
@@ -213,17 +215,17 @@ export default function CardPaymentModal({
             </p>
             <div className="mt-4 flex items-end justify-between">
               <div className="min-w-0">
-                <p className="text-[9px] uppercase tracking-wide text-white/60">Titulaire</p>
+                <p className="text-[9px] uppercase tracking-wide text-white/60">{t('Titulaire')}</p>
                 <p className="truncate text-sm font-medium uppercase">{name || '—'}</p>
               </div>
               <div className="shrink-0 text-right">
-                <p className="text-[9px] uppercase tracking-wide text-white/60">Exp.</p>
+                <p className="text-[9px] uppercase tracking-wide text-white/60">{t('Exp.')}</p>
                 <p className="text-sm font-medium">{expiry || 'MM/AA'}</p>
               </div>
             </div>
           </div>
 
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Type de carte</p>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{t('Type de carte')}</p>
           <div className="mb-4 grid grid-cols-2 gap-2">
             {brands.map((b) => (
               <button
@@ -240,12 +242,12 @@ export default function CardPaymentModal({
               </button>
             ))}
           </div>
-          {errors.brand && <p className="-mt-2.5 mb-3 text-xs font-medium text-rose-500">{errors.brand}</p>}
+          {errors.brand && <p className="-mt-2.5 mb-3 text-xs font-medium text-rose-500">{t(errors.brand)}</p>}
 
           <div className="space-y-3.5">
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Numéro de carte
+                {t('Numéro de carte')}
               </label>
               <input
                 value={formatCardNumber(number)}
@@ -260,12 +262,12 @@ export default function CardPaymentModal({
                   errors.number ? 'border-rose-400' : 'border-slate-200'
                 }`}
               />
-              {errors.number && <p className="mt-1 text-xs font-medium text-rose-500">{errors.number}</p>}
+              {errors.number && <p className="mt-1 text-xs font-medium text-rose-500">{t(errors.number)}</p>}
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Nom du titulaire
+                {t('Nom du titulaire')}
               </label>
               <input
                 value={name}
@@ -278,13 +280,13 @@ export default function CardPaymentModal({
                   errors.name ? 'border-rose-400' : 'border-slate-200'
                 }`}
               />
-              {errors.name && <p className="mt-1 text-xs font-medium text-rose-500">{errors.name}</p>}
+              {errors.name && <p className="mt-1 text-xs font-medium text-rose-500">{t(errors.name)}</p>}
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Expiration
+                  {t('Expiration')}
                 </label>
                 <input
                   value={expiry}
@@ -299,7 +301,7 @@ export default function CardPaymentModal({
                     errors.expiry ? 'border-rose-400' : 'border-slate-200'
                   }`}
                 />
-                {errors.expiry && <p className="mt-1 text-xs font-medium text-rose-500">{errors.expiry}</p>}
+                {errors.expiry && <p className="mt-1 text-xs font-medium text-rose-500">{t(errors.expiry)}</p>}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">CVV</label>
@@ -316,7 +318,7 @@ export default function CardPaymentModal({
                     errors.cvv ? 'border-rose-400' : 'border-slate-200'
                   }`}
                 />
-                {errors.cvv && <p className="mt-1 text-xs font-medium text-rose-500">{errors.cvv}</p>}
+                {errors.cvv && <p className="mt-1 text-xs font-medium text-rose-500">{t(errors.cvv)}</p>}
               </div>
             </div>
           </div>
@@ -325,11 +327,11 @@ export default function CardPaymentModal({
 
           <div className="mt-4 flex items-center gap-2 text-xs text-slate-400">
             <Lock className="h-3.5 w-3.5" />
-            Paiement chiffré et sécurisé
+            {t('Paiement chiffré et sécurisé')}
           </div>
 
           <Button fullWidth className="mt-4" onClick={handleSubmit} disabled={submitting}>
-            {submitting ? 'Traitement du paiement...' : `${confirmLabel} ${formatCFA(amount)}`}
+            {submitting ? t('Traitement du paiement...') : `${t(confirmLabel)} ${formatCFA(amount)}`}
           </Button>
         </div>
       ) : (
@@ -337,13 +339,13 @@ export default function CardPaymentModal({
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50">
             <CheckCircle2 className="h-9 w-9 text-emerald-500" />
           </div>
-          <p className="text-base font-semibold text-slate-900">Paiement réussi</p>
-          <p className="mt-1 text-sm text-slate-500">Référence : {ref}</p>
+          <p className="text-base font-semibold text-slate-900">{t('Paiement réussi')}</p>
+          <p className="mt-1 text-sm text-slate-500">{t('Référence')} : {ref}</p>
           <Button fullWidth icon={<Download className="h-4 w-4" />} className="mt-5" onClick={handleDownloadReceipt}>
-            Télécharger le reçu
+            {t('Télécharger le reçu')}
           </Button>
           <Button fullWidth variant="secondary" className="mt-2" onClick={handleClose}>
-            Terminé
+            {t('Terminé')}
           </Button>
         </div>
       )}

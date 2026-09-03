@@ -54,7 +54,7 @@ export default function Hero({ mode }: { mode: LandingMode }) {
 
         <div className="mt-8 flex flex-wrap items-center gap-4">
           <button
-            onClick={() => navigate('/inscription')}
+            onClick={() => navigate('/inscription', { state: { accountType: mode } })}
             className="group inline-flex items-center justify-center gap-2 rounded-full bg-slate-950 px-7 py-3.5 text-sm font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/30"
           >
             {c.primaryCta}
@@ -69,7 +69,7 @@ export default function Hero({ mode }: { mode: LandingMode }) {
         <p className="text-xs font-medium uppercase tracking-wide text-white/70">{c.widget.eyebrow}</p>
         <p className="mt-2 text-3xl font-extrabold text-white">{c.widget.value}</p>
         <button
-          onClick={() => navigate('/inscription')}
+          onClick={() => navigate('/inscription', { state: { accountType: mode } })}
           className="mt-4 w-full rounded-full bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 transition-transform hover:-translate-y-0.5"
         >
           {c.widget.action}

@@ -6,6 +6,7 @@ import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
 import ConfirmPinModal from '../components/ui/ConfirmPinModal'
 import { useAppStore } from '../store/useAppStore'
+import { useT } from '../i18n/I18nContext'
 import { formatCFA } from '../lib/format'
 
 const destinations = [
@@ -14,6 +15,7 @@ const destinations = [
 ]
 
 export default function WithdrawPage() {
+  const t = useT()
   const user = useAppStore((s) => s.user)
   const withdraw = useAppStore((s) => s.withdraw)
 
@@ -43,7 +45,7 @@ export default function WithdrawPage() {
       <Topbar title="Retirer des fonds" subtitle="Retirez votre solde vers mobile money ou votre banque" />
       <PageContainer>
         <Card className="mx-auto w-full max-w-lg p-6 sm:p-7">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Destination</p>
+          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">{t('Destination')}</p>
           <div className="mb-6 space-y-2">
             {destinations.map((d) => (
               <button
@@ -54,15 +56,15 @@ export default function WithdrawPage() {
                 }`}
               >
                 <div>
-                  <p className="text-sm font-medium text-slate-800">{d.id}</p>
-                  <p className="text-xs text-slate-400">{d.desc}</p>
+                  <p className="text-sm font-medium text-slate-800">{t(d.id)}</p>
+                  <p className="text-xs text-slate-400">{t(d.desc)}</p>
                 </div>
                 {destination === d.id && <CheckCircle2 className="h-4 w-4 text-brand-600" />}
               </button>
             ))}
           </div>
 
-          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Montant (FCFA)</p>
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{t('Montant (FCFA)')}</p>
           <input
             value={amount}
             onChange={(e) => {
@@ -75,16 +77,16 @@ export default function WithdrawPage() {
               error ? 'border-rose-400' : 'border-slate-200'
             }`}
           />
-          {error && <p className="mt-1.5 text-xs font-medium text-rose-500">{error}</p>}
-          <p className="mt-1.5 text-xs text-slate-400">Solde disponible : {formatCFA(user.balance)}</p>
+          {error && <p className="mt-1.5 text-xs font-medium text-rose-500">{t(error)}</p>}
+          <p className="mt-1.5 text-xs text-slate-400">{t('Solde disponible')} : {formatCFA(user.balance)}</p>
 
           <div className="mt-4 flex items-center justify-between rounded-xl bg-amber-50 px-4 py-3">
-            <span className="text-sm text-amber-800">Frais de retrait</span>
+            <span className="text-sm text-amber-800">{t('Frais de retrait')}</span>
             <span className="text-sm font-semibold text-amber-800">{formatCFA(fee)}</span>
           </div>
 
           <Button fullWidth icon={<Download className="h-4 w-4" />} className="mt-6" onClick={handleSubmit}>
-            Retirer
+            {t('Retirer')}
           </Button>
         </Card>
       </PageContainer>
@@ -92,10 +94,10 @@ export default function WithdrawPage() {
       <ConfirmPinModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={`Retrait vers ${destination}`}
-        summaryLabel="Montant à retirer"
+        title={`${t('Retrait vers')} ${t(destination)}`}
+        summaryLabel={t('Montant à retirer')}
         amount={amountNum}
-        confirmLabel="Confirmer le retrait"
+        confirmLabel={t('Confirmer le retrait')}
         onConfirm={async () => {
           const res = await withdraw({ method: destination, amount: amountNum })
           setAmount('')

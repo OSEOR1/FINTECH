@@ -28,7 +28,7 @@ export default function ClosingCta({ mode }: { mode: LandingMode }) {
         <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">{c.title}</h2>
         <p className="mx-auto mt-3 max-w-md text-slate-600">{c.subtitle}</p>
         <button
-          onClick={() => navigate('/inscription')}
+          onClick={() => navigate('/inscription', { state: { accountType: mode } })}
           className="group mx-auto mt-8 inline-flex items-center justify-center gap-2 rounded-full bg-slate-900 px-8 py-3.5 text-sm font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-brand-700 hover:shadow-lg hover:shadow-brand-600/25"
         >
           {c.cta}

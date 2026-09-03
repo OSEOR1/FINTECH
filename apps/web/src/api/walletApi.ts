@@ -1,11 +1,14 @@
 import { authorizedRequest } from '../lib/authorizedRequest'
 import { colorKeyClasses } from '../lib/colorKey'
 import type {
+  ApiKeyItem,
   Contact,
   CreditPlan,
   Invoice,
   KycLevel,
+  NewApiKey,
   Operator,
+  TeamMember,
   Transaction,
   TransactionKind,
   TransactionStatus,
@@ -29,6 +32,8 @@ interface ApiUser {
   two_fa_enabled: boolean
   notifications_enabled: boolean
   language: string
+  account_type: 'personal' | 'business'
+  company_name: string | null
 }
 
 interface ApiContact {
@@ -84,6 +89,31 @@ interface ApiKycLevel {
   status: 'verified' | 'active' | 'incomplete'
 }
 
+interface ApiTeamMember {
+  id: number
+  name: string
+  email: string
+  role: string
+  initials: string
+  status: 'invited' | 'active'
+  created_at: string
+}
+
+interface ApiKey {
+  id: number
+  label: string
+  masked: string
+  active: boolean
+  created_at: string
+}
+
+interface ApiKeyCreated {
+  id: number
+  label: string
+  value: string
+  created_at: string
+}
+
 interface ApiActionResult {
   ref: string
   total?: string
@@ -116,7 +146,34 @@ export function mapUser(u: ApiUser): UserProfile {
     twoFaEnabled: u.two_fa_enabled,
     notificationsEnabled: u.notifications_enabled,
     language: u.language,
+    accountType: u.account_type,
+    companyName: u.company_name,
   }
+}
+
+function mapTeamMember(t: ApiTeamMember): TeamMember {
+  return {
+    id: String(t.id),
+    name: t.name,
+    email: t.email,
+    role: t.role,
+    initials: t.initials,
+    status: t.status,
+    createdAt: new Date(t.created_at).getTime(),
+  }
+}
+
+function mapApiKey(k: ApiKey): ApiKeyItem {
+  return { id: String(k.id), label: k.label, masked: k.masked, active: k.active, createdAt: new Date(k.created_at).getTime() }
+}
+
+function mapNewApiKey(k: ApiKeyCreated): NewApiKey {
+  // The full value is only ever exposed transiently by the caller (to show
+  // the "copy it now" dialog) — the record pushed into ongoing app state
+  // must carry the same masked form the backend would return on a refetch,
+  // never the plaintext key.
+  const masked = `ex_live_••••••••••••${k.value.slice(-4)}`
+  return { id: String(k.id), label: k.label, masked, active: true, createdAt: new Date(k.created_at).getTime(), value: k.value }
 }
 
 function mapContact(c: ApiContact): Contact {
@@ -188,6 +245,26 @@ export async function fetchInvoices(): Promise<Invoice[]> {
   return data.map(mapInvoice)
 }
 
+export async function apiCreateInvoice(params: {
+  provider: string
+  category: string
+  label?: string
+  amount: number
+  dueDate: string
+}): Promise<Invoice> {
+  const result = await authorizedRequest<ApiInvoice>('/invoices/', {
+    method: 'POST',
+    body: {
+      provider: params.provider,
+      category: params.category,
+      label: params.label,
+      amount: String(params.amount),
+      due_date: params.dueDate,
+    },
+  })
+  return mapInvoice(result)
+}
+
 export async function fetchOperators(): Promise<Operator[]> {
   const data = await authorizedRequest<ApiOperator[]>('/operators/')
   return data.map(mapOperator)
@@ -247,8 +324,11 @@ export async function apiWithdraw(params: { method: string; amount: number }): P
   return mapActionResult(result)
 }
 
-export async function apiPayInvoice(invoiceId: string): Promise<ActionResult> {
-  const result = await authorizedRequest<ApiActionResult>(`/invoices/${invoiceId}/pay/`, { method: 'POST' })
+export async function apiPayInvoice(invoiceId: string, paymentMethod?: string): Promise<ActionResult> {
+  const result = await authorizedRequest<ApiActionResult>(`/invoices/${invoiceId}/pay/`, {
+    method: 'POST',
+    body: paymentMethod ? { method: paymentMethod } : undefined,
+  })
   return mapActionResult(result)
 }
 
@@ -276,4 +356,39 @@ export async function apiUpdateProfile(
 ): Promise<UserProfile> {
   const result = await authorizedRequest<ApiUser>('/auth/me/', { method: 'PATCH', body: partial })
   return mapUser(result)
+}
+
+/** Irreversible — wipes the account and everything it owns server-side. */
+export async function apiDeleteAccount(password: string): Promise<void> {
+  await authorizedRequest<void>('/auth/me/', { method: 'DELETE', body: { password } })
+}
+
+// --- Business account: team & API keys ---
+
+export async function fetchTeamMembers(): Promise<TeamMember[]> {
+  const data = await authorizedRequest<ApiTeamMember[]>('/team/')
+  return data.map(mapTeamMember)
+}
+
+export async function apiInviteTeamMember(params: { name: string; email: string; role: string }): Promise<TeamMember> {
+  const result = await authorizedRequest<ApiTeamMember>('/team/', { method: 'POST', body: params })
+  return mapTeamMember(result)
+}
+
+export async function apiRemoveTeamMember(id: string): Promise<void> {
+  await authorizedRequest<void>(`/team/${id}`, { method: 'DELETE' })
+}
+
+export async function fetchApiKeys(): Promise<ApiKeyItem[]> {
+  const data = await authorizedRequest<ApiKey[]>('/api-keys/')
+  return data.map(mapApiKey)
+}
+
+export async function apiGenerateApiKey(label: string): Promise<NewApiKey> {
+  const result = await authorizedRequest<ApiKeyCreated>('/api-keys/', { method: 'POST', body: { label } })
+  return mapNewApiKey(result)
+}
+
+export async function apiRevokeApiKey(id: string): Promise<void> {
+  await authorizedRequest<void>(`/api-keys/${id}`, { method: 'DELETE' })
 }

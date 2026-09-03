@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { TransactionStatus } from '../../types'
+import { useT } from '../../i18n/I18nContext'
 
 const statusStyles: Record<TransactionStatus, string> = {
   Validé: 'bg-emerald-50 text-emerald-700',
@@ -10,9 +11,10 @@ const statusStyles: Record<TransactionStatus, string> = {
 }
 
 export function StatusBadge({ status }: { status: TransactionStatus }) {
+  const t = useT()
   return (
     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${statusStyles[status]}`}>
-      {status}
+      {t(status)}
     </span>
   )
 }

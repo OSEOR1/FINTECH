@@ -11,6 +11,8 @@ import org.springframework.security.core.userdetails.UserDetails;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -69,6 +71,20 @@ public class User implements UserDetails {
 
     @Column(nullable = false)
     private String language = "Français";
+
+    // No columnDefinition here on purpose: Hibernate's schema-update migrator
+    // folds a columnDefinition's "default" clause into `ALTER COLUMN ... SET
+    // DATA TYPE ... DEFAULT ...`, which Postgres rejects (DEFAULT isn't valid
+    // there) — it would fail that ALTER on every single startup. The column
+    // already exists with data from the original migration; a NOT NULL
+    // column with no default is only a hazard when adding it to a table
+    // that already has rows, which doesn't apply going forward.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "account_type", nullable = false, length = 20)
+    private AccountType accountType = AccountType.PERSONAL;
+
+    @Column(name = "company_name")
+    private String companyName;
 
     @Column(name = "is_active", nullable = false)
     private boolean active = true;

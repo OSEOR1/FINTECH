@@ -1,7 +1,9 @@
 import { NavLink } from 'react-router-dom'
 import { mobileNavItems } from '../../config/nav'
+import { useT } from '../../i18n/I18nContext'
 
 export default function MobileNav() {
+  const t = useT()
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 flex border-t border-slate-200 bg-white md:hidden">
       {mobileNavItems.map((item) => (
@@ -16,7 +18,7 @@ export default function MobileNav() {
           }
         >
           <item.icon className="h-5 w-5" />
-          {item.label}
+          {t(item.label)}
         </NavLink>
       ))}
     </nav>

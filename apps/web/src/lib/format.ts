@@ -11,14 +11,20 @@ export function formatCFA(value: number): string {
   return `${formatAmount(value)} FCFA`
 }
 
-export function formatDateLong(date: Date = new Date()): string {
-  const formatted = new Intl.DateTimeFormat('fr-FR', {
+export function formatDateLong(date: Date = new Date(), locale: 'fr' | 'en' = 'fr'): string {
+  const formatted = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'fr-FR', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
   }).format(date)
   return formatted.charAt(0).toUpperCase() + formatted.slice(1)
+}
+
+/** "12 septembre 2026" — used for user-entered due dates (invoices), where a
+ * relative countdown wouldn't make sense. */
+export function formatDateShort(date: Date): string {
+  return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(date)
 }
 
 export function formatCompact(value: number): string {

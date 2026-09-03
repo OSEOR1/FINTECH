@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ApiError } from '../lib/apiClient'
+import { apiDeleteAccount } from '../api/walletApi'
 import { useAppStore } from '../store/useAppStore'
 import { clearTokens, getAccessToken, getRefreshToken, setTokens } from './tokenStorage'
 import { loginRequest, registerRequest, type LoginPayload, type RegisterPayload } from './authApi'
@@ -11,6 +12,7 @@ interface AuthContextValue {
   login: (payload: LoginPayload) => Promise<void>
   register: (payload: RegisterPayload) => Promise<void>
   logout: () => void
+  deleteAccount: (password: string) => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -57,6 +59,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus('authenticated')
       },
       logout() {
+        clearTokens()
+        resetStore()
+        setStatus('unauthenticated')
+      },
+      async deleteAccount(password) {
+        await apiDeleteAccount(password)
         clearTokens()
         resetStore()
         setStatus('unauthenticated')

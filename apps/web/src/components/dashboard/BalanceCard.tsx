@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Eye, EyeOff, ShieldCheck } from 'lucide-react'
 import { useAppStore } from '../../store/useAppStore'
+import { useT } from '../../i18n/I18nContext'
 import { formatAmount } from '../../lib/format'
 
 export default function BalanceCard() {
+  const t = useT()
   const user = useAppStore((s) => s.user)
   const [hidden, setHidden] = useState(false)
 
@@ -13,7 +15,7 @@ export default function BalanceCard() {
       <div className="pointer-events-none absolute -bottom-14 right-16 h-40 w-40 rounded-full bg-white/5" />
 
       <div className="relative flex items-start justify-between">
-        <p className="text-sm text-white/70">Solde disponible</p>
+        <p className="text-sm text-white/70">{t('Solde disponible')}</p>
         <button onClick={() => setHidden((v) => !v)} className="text-white/70 hover:text-white">
           {hidden ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
         </button>
@@ -26,11 +28,14 @@ export default function BalanceCard() {
         <span className="text-lg font-medium text-white/70">FCFA</span>
       </div>
 
-      <p className="relative mt-3 text-sm text-white/60">N° {user.accountNumber}</p>
+      <p className="relative mt-3 text-sm text-white/60">
+        {t('N°')} {user.accountNumber}
+        {user.accountType === 'business' && user.companyName ? ` · ${user.companyName}` : ''}
+      </p>
 
       <div className="relative mt-5 inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-sm font-medium backdrop-blur-sm">
         <ShieldCheck className="h-4 w-4" />
-        Compte vérifié — {user.levelLabel}
+        {t('Compte vérifié')} — {t(user.levelLabel)}
       </div>
     </div>
   )

@@ -7,9 +7,11 @@ import Button from '../components/ui/Button'
 import Avatar from '../components/ui/Avatar'
 import TransactionRow from '../components/transactions/TransactionRow'
 import { useAppStore } from '../store/useAppStore'
+import { useT } from '../i18n/I18nContext'
 
 export default function TransfersPage() {
   const navigate = useNavigate()
+  const t = useT()
   const contacts = useAppStore((s) => s.contacts)
   const transactions = useAppStore((s) => s.transactions)
   const transferHistory = transactions.filter((t) => t.kind === 'transfer_out' || t.kind === 'transfer_in')
@@ -20,16 +22,16 @@ export default function TransfersPage() {
       <PageContainer>
         <Card className="flex flex-col items-start justify-between gap-4 p-6 sm:flex-row sm:items-center">
           <div>
-            <p className="text-base font-semibold text-slate-900">Envoyer de l'argent</p>
-            <p className="mt-1 text-sm text-slate-500">Transfert instantané, frais fixes de 250 FCFA</p>
+            <p className="text-base font-semibold text-slate-900">{t("Envoyer de l'argent")}</p>
+            <p className="mt-1 text-sm text-slate-500">{t('Transfert instantané, frais fixes de 250 FCFA')}</p>
           </div>
           <Button icon={<Send className="h-4 w-4" />} onClick={() => navigate('/transferts/envoyer')}>
-            Nouveau transfert
+            {t('Nouveau transfert')}
           </Button>
         </Card>
 
         <Card className="p-5 sm:p-6">
-          <p className="mb-4 text-base font-semibold text-slate-900">Contacts fréquents</p>
+          <p className="mb-4 text-base font-semibold text-slate-900">{t('Contacts fréquents')}</p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {contacts.map((c) => (
               <button
@@ -48,15 +50,17 @@ export default function TransfersPage() {
               <div className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-50">
                 <Plus className="h-5 w-5" />
               </div>
-              <span className="text-xs font-medium">Nouveau</span>
+              <span className="text-xs font-medium">{t('Nouveau')}</span>
             </button>
           </div>
         </Card>
 
         <Card className="p-5 sm:p-6">
-          <p className="mb-2 text-base font-semibold text-slate-900">Historique des transferts</p>
+          <p className="mb-2 text-base font-semibold text-slate-900">{t('Historique des transferts')}</p>
           <div className="divide-y divide-slate-100">
-            {transferHistory.length === 0 && <p className="py-8 text-center text-sm text-slate-400">Aucun transfert pour le moment.</p>}
+            {transferHistory.length === 0 && (
+              <p className="py-8 text-center text-sm text-slate-400">{t('Aucun transfert pour le moment.')}</p>
+            )}
             {transferHistory.map((tx) => (
               <TransactionRow key={tx.id} tx={tx} />
             ))}

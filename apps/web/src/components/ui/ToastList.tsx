@@ -1,4 +1,5 @@
 import { CheckCircle2, Info, X, XCircle } from 'lucide-react'
+import { useT } from '../../i18n/I18nContext'
 
 export interface ToastItem {
   id: string
@@ -14,6 +15,7 @@ const toneStyles = {
 }
 
 export default function ToastList({ toasts, onDismiss }: { toasts: ToastItem[]; onDismiss: (id: string) => void }) {
+  const t = useT()
   if (toasts.length === 0) return null
 
   return (
@@ -27,8 +29,8 @@ export default function ToastList({ toasts, onDismiss }: { toasts: ToastItem[]; 
           >
             <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${iconColor}`} />
             <div className="flex-1">
-              <p className="text-sm font-semibold text-slate-900">{toast.title}</p>
-              {toast.description && <p className="mt-0.5 text-xs text-slate-500">{toast.description}</p>}
+              <p className="text-sm font-semibold text-slate-900">{t(toast.title)}</p>
+              {toast.description && <p className="mt-0.5 text-xs text-slate-500">{t(toast.description)}</p>}
             </div>
             <button onClick={() => onDismiss(toast.id)} className="text-slate-300 hover:text-slate-500">
               <X className="h-4 w-4" />

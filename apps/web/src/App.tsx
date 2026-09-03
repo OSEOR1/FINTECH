@@ -1,5 +1,5 @@
 import { Routes, Route } from 'react-router-dom'
-import { RequireAuth, RequireGuest } from './auth/RequireAuth'
+import { RequireAuth, RequireBusiness, RequireGuest } from './auth/RequireAuth'
 import LandingPage from './pages/public/LandingPage'
 import LoginPage from './pages/public/LoginPage'
 import SignupPage from './pages/public/SignupPage'
@@ -15,6 +15,8 @@ import CreditPage from './pages/CreditPage'
 import InvoicesPage from './pages/InvoicesPage'
 import KycPage from './pages/KycPage'
 import SettingsPage from './pages/SettingsPage'
+import TeamPage from './pages/TeamPage'
+import ApiKeysPage from './pages/ApiKeysPage'
 import NotFoundPage from './pages/NotFoundPage'
 import AdminLayout from './components/admin/AdminLayout'
 import AdminOverviewPage from './pages/admin/AdminOverviewPage'
@@ -67,6 +69,22 @@ export default function App() {
         <Route path="/factures" element={<InvoicesPage />} />
         <Route path="/kyc" element={<KycPage />} />
         <Route path="/parametres" element={<SettingsPage />} />
+        <Route
+          path="/equipe"
+          element={
+            <RequireBusiness>
+              <TeamPage />
+            </RequireBusiness>
+          }
+        />
+        <Route
+          path="/cles-api"
+          element={
+            <RequireBusiness>
+              <ApiKeysPage />
+            </RequireBusiness>
+          }
+        />
       </Route>
 
       <Route element={<AdminLayout />}>

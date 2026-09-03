@@ -3,6 +3,7 @@ package com.easyexchange.backend.auth;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -16,6 +17,7 @@ import com.easyexchange.backend.security.JwtService;
 import com.easyexchange.backend.user.User;
 import com.easyexchange.backend.user.UserService;
 import com.easyexchange.backend.user.dto.AccessTokenResponse;
+import com.easyexchange.backend.user.dto.DeleteAccountRequest;
 import com.easyexchange.backend.user.dto.LoginRequest;
 import com.easyexchange.backend.user.dto.RegisterRequest;
 import com.easyexchange.backend.user.dto.ToggleSecurityRequest;
@@ -23,7 +25,6 @@ import com.easyexchange.backend.user.dto.TokenPairResponse;
 import com.easyexchange.backend.user.dto.TokenRefreshRequest;
 import com.easyexchange.backend.user.dto.UpdateProfileRequest;
 import com.easyexchange.backend.user.dto.UserResponse;
-import com.easyexchange.backend.wallet.DemoDataSeeder;
 
 import jakarta.validation.Valid;
 
@@ -32,12 +33,10 @@ import jakarta.validation.Valid;
 public class AuthController {
 
     private final UserService userService;
-    private final DemoDataSeeder demoDataSeeder;
     private final JwtService jwtService;
 
-    public AuthController(UserService userService, DemoDataSeeder demoDataSeeder, JwtService jwtService) {
+    public AuthController(UserService userService, JwtService jwtService) {
         this.userService = userService;
-        this.demoDataSeeder = demoDataSeeder;
         this.jwtService = jwtService;
     }
 
@@ -46,7 +45,6 @@ public class AuthController {
     @Transactional
     public RegisterResponse register(@Valid @RequestBody RegisterRequest request) {
         User user = userService.register(request);
-        demoDataSeeder.seedWelcomeData(user);
         return new RegisterResponse(
                 UserResponse.from(user), jwtService.generateAccessToken(user), jwtService.generateRefreshToken(user));
     }
@@ -80,6 +78,13 @@ public class AuthController {
     @PostMapping("/toggle-security/")
     public UserResponse toggleSecurity(@AuthenticationPrincipal User user, @RequestBody ToggleSecurityRequest request) {
         return UserResponse.from(userService.toggleSecurity(user, request.key()));
+    }
+
+    @DeleteMapping("/me/")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteMe(@AuthenticationPrincipal User user, @Valid @RequestBody DeleteAccountRequest request) {
+        userService.verifyPassword(user, request.password());
+        userService.deleteAccount(user);
     }
 
     public record RegisterResponse(UserResponse user, String access, String refresh) {

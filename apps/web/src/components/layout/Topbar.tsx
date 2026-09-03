@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Bell, Search, X } from 'lucide-react'
 import { useAppStore } from '../../store/useAppStore'
+import { useLocale, useT } from '../../i18n/I18nContext'
 import { formatCFA, formatDateLong } from '../../lib/format'
 
 interface TopbarProps {
@@ -9,14 +10,10 @@ interface TopbarProps {
   subtitle?: string
 }
 
-const notifications = [
-  { id: 'n1', text: 'Votre facture CEET arrive à échéance dans 3 jours.' },
-  { id: 'n2', text: 'Transfert de 30 000 FCFA reçu de Ama Sena.' },
-  { id: 'n3', text: 'Votre compte a atteint le niveau intermédiaire.' },
-]
-
 export default function Topbar({ title, subtitle }: TopbarProps) {
   const navigate = useNavigate()
+  const t = useT()
+  const locale = useLocale()
   const contacts = useAppStore((s) => s.contacts)
   const invoices = useAppStore((s) => s.invoices)
   const transactions = useAppStore((s) => s.transactions)
@@ -24,9 +21,25 @@ export default function Topbar({ title, subtitle }: TopbarProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [notifOpen, setNotifOpen] = useState(false)
-  const [unread, setUnread] = useState(notifications.length)
+  const [seen, setSeen] = useState(false)
   const searchRef = useRef<HTMLDivElement>(null)
   const notifRef = useRef<HTMLDivElement>(null)
+
+  // Real signals only — no canned copy: a due invoice actually due, or an
+  // incoming transfer that actually landed.
+  const notifications = useMemo(() => {
+    const dueInvoices = invoices
+      .filter((i) => i.status === 'due')
+      .map((i) => ({
+        id: `inv-${i.id}`,
+        text: `${i.label} ${t('à régler')} — ${formatCFA(i.amount)} ${t('avant le')} ${i.dueDate}.`,
+      }))
+    const recentTransfers = transactions
+      .filter((tx) => tx.kind === 'transfer_in')
+      .slice(0, 2)
+      .map((tx) => ({ id: `tx-${tx.id}`, text: `${tx.label} — ${formatCFA(Math.abs(tx.amount))} ${t('reçus')}.` }))
+    return [...dueInvoices, ...recentTransfers]
+  }, [invoices, transactions, t])
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -43,7 +56,7 @@ export default function Topbar({ title, subtitle }: TopbarProps) {
     return {
       contacts: contacts.filter((c) => c.name.toLowerCase().includes(q) || c.phone.includes(q)).slice(0, 3),
       invoices: invoices.filter((i) => i.label.toLowerCase().includes(q)).slice(0, 3),
-      transactions: transactions.filter((t) => t.label.toLowerCase().includes(q)).slice(0, 3),
+      transactions: transactions.filter((tx) => tx.label.toLowerCase().includes(q)).slice(0, 3),
     }
   }, [query, contacts, invoices, transactions])
 
@@ -52,24 +65,29 @@ export default function Topbar({ title, subtitle }: TopbarProps) {
   return (
     <header className="flex items-center justify-between px-6 py-6 md:px-8">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
-        <p className="mt-0.5 text-sm text-slate-500">{subtitle ?? formatDateLong()}</p>
+        <h1 className="text-2xl font-bold text-slate-900">{t(title)}</h1>
+        <p className="mt-0.5 text-sm text-slate-500">{subtitle ? t(subtitle) : formatDateLong(new Date(), locale)}</p>
       </div>
       <div className="flex items-center gap-2">
         <div className="relative" ref={notifRef}>
           <button
             onClick={() => {
               setNotifOpen((v) => !v)
-              setUnread(0)
+              setSeen(true)
             }}
             className="relative flex h-10 w-10 items-center justify-center rounded-full bg-white text-slate-500 shadow-card hover:text-slate-700"
           >
             <Bell className="h-[18px] w-[18px]" />
-            {unread > 0 && <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-rose-500" />}
+            {notifications.length > 0 && !seen && (
+              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-rose-500" />
+            )}
           </button>
           {notifOpen && (
             <div className="animate-pop-in absolute right-0 z-50 mt-2 w-80 rounded-xl border border-slate-100 bg-white p-2 shadow-xl">
-              <p className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Notifications</p>
+              <p className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{t('Notifications')}</p>
+              {notifications.length === 0 && (
+                <p className="px-3 py-4 text-center text-sm text-slate-400">{t('Rien à signaler pour le moment.')}</p>
+              )}
               {notifications.map((n) => (
                 <div key={n.id} className="rounded-lg px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-50">
                   {n.text}
@@ -87,7 +105,7 @@ export default function Topbar({ title, subtitle }: TopbarProps) {
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Rechercher un contact, une facture..."
+                placeholder={t('Rechercher un contact, une facture...')}
                 className="w-48 text-sm outline-none placeholder:text-slate-400 sm:w-64"
               />
               <button
@@ -110,10 +128,10 @@ export default function Topbar({ title, subtitle }: TopbarProps) {
 
           {searchOpen && query && (
             <div className="animate-pop-in absolute right-0 z-50 mt-2 w-80 rounded-xl border border-slate-100 bg-white p-2 shadow-xl">
-              {!hasResults && <p className="px-3 py-4 text-center text-sm text-slate-400">Aucun résultat</p>}
+              {!hasResults && <p className="px-3 py-4 text-center text-sm text-slate-400">{t('Aucun résultat')}</p>}
               {results.contacts.length > 0 && (
                 <div className="mb-1">
-                  <p className="px-3 py-1 text-[11px] font-semibold uppercase text-slate-400">Contacts</p>
+                  <p className="px-3 py-1 text-[11px] font-semibold uppercase text-slate-400">{t('Contacts')}</p>
                   {results.contacts.map((c) => (
                     <button
                       key={c.id}
@@ -132,7 +150,7 @@ export default function Topbar({ title, subtitle }: TopbarProps) {
               )}
               {results.invoices.length > 0 && (
                 <div className="mb-1">
-                  <p className="px-3 py-1 text-[11px] font-semibold uppercase text-slate-400">Factures</p>
+                  <p className="px-3 py-1 text-[11px] font-semibold uppercase text-slate-400">{t('Factures')}</p>
                   {results.invoices.map((inv) => (
                     <button
                       key={inv.id}
@@ -151,10 +169,10 @@ export default function Topbar({ title, subtitle }: TopbarProps) {
               )}
               {results.transactions.length > 0 && (
                 <div>
-                  <p className="px-3 py-1 text-[11px] font-semibold uppercase text-slate-400">Transactions</p>
-                  {results.transactions.map((t) => (
+                  <p className="px-3 py-1 text-[11px] font-semibold uppercase text-slate-400">{t('Transactions')}</p>
+                  {results.transactions.map((tx) => (
                     <button
-                      key={t.id}
+                      key={tx.id}
                       onClick={() => {
                         navigate('/portefeuille')
                         setSearchOpen(false)
@@ -162,8 +180,8 @@ export default function Topbar({ title, subtitle }: TopbarProps) {
                       }}
                       className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
                     >
-                      {t.label}
-                      <span className="text-xs text-slate-400">{formatCFA(t.amount)}</span>
+                      {tx.label}
+                      <span className="text-xs text-slate-400">{formatCFA(tx.amount)}</span>
                     </button>
                   ))}
                 </div>

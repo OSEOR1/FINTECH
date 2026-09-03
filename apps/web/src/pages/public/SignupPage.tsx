@@ -1,15 +1,20 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Wallet2 } from 'lucide-react'
 import { isApiError, useAuth } from '../../auth/AuthContext'
 import GradientMesh from './components/GradientMesh'
 import PublicNav from './components/PublicNav'
+import type { LandingMode } from './landing/types'
 
 export default function SignupPage() {
   const { register } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+  const initialMode = (location.state as { accountType?: LandingMode } | null)?.accountType
 
+  const [accountType, setAccountType] = useState<LandingMode>(initialMode === 'business' ? 'business' : 'personal')
   const [name, setName] = useState('')
+  const [companyName, setCompanyName] = useState('')
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -18,10 +23,16 @@ export default function SignupPage() {
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
+  const isBusiness = accountType === 'business'
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError('')
 
+    if (isBusiness && !companyName.trim()) {
+      setError("Le nom de l'entreprise est requis.")
+      return
+    }
     if (password !== confirmPassword) {
       setError('Les mots de passe ne correspondent pas.')
       return
@@ -33,7 +44,14 @@ export default function SignupPage() {
 
     setSubmitting(true)
     try {
-      await register({ name: name.trim(), phone: phone.trim(), email: email.trim(), password })
+      await register({
+        name: name.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        password,
+        accountType,
+        companyName: isBusiness ? companyName.trim() : undefined,
+      })
       navigate('/dashboard', { replace: true })
     } catch (err) {
       setError(isApiError(err) ? err.message : 'Impossible de créer le compte. Réessayez.')
@@ -61,10 +79,31 @@ export default function SignupPage() {
               <div className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-600">{error}</div>
             )}
 
+            <div className="mb-5 flex items-center gap-0.5 rounded-full bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setAccountType('personal')}
+                className={`flex-1 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors ${
+                  accountType === 'personal' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
+                }`}
+              >
+                Particulier
+              </button>
+              <button
+                type="button"
+                onClick={() => setAccountType('business')}
+                className={`flex-1 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors ${
+                  accountType === 'business' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
+                }`}
+              >
+                Entreprise
+              </button>
+            </div>
+
             <div className="space-y-4">
               <div>
                 <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Nom complet
+                  {isBusiness ? 'Nom du responsable' : 'Nom complet'}
                 </label>
                 <input
                   required
@@ -74,6 +113,20 @@ export default function SignupPage() {
                   className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
                 />
               </div>
+              {isBusiness && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Nom de l'entreprise
+                  </label>
+                  <input
+                    required
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    placeholder="ex. Boutique Adjo Sarl"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                  />
+                </div>
+              )}
               <div>
                 <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Téléphone

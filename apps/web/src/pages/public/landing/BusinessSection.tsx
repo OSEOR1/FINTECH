@@ -55,7 +55,7 @@ export default function BusinessSection() {
             </div>
 
             <button
-              onClick={() => navigate('/inscription')}
+              onClick={() => navigate('/inscription', { state: { accountType: 'business' } })}
               className="group mt-9 inline-flex items-center justify-center gap-2 rounded-full bg-slate-900 px-7 py-3.5 text-sm font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-brand-700 hover:shadow-lg hover:shadow-brand-600/25"
             >
               Créer un compte professionnel

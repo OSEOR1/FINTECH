@@ -6,6 +6,7 @@ import Button from './Button'
 import { formatCFA } from '../../lib/format'
 import { isApiError } from '../../auth/AuthContext'
 import { useAppStore } from '../../store/useAppStore'
+import { useT } from '../../i18n/I18nContext'
 
 interface ConfirmPinModalProps {
   open: boolean
@@ -28,7 +29,9 @@ export default function ConfirmPinModal({
   confirmLabel = 'Confirmer',
   onConfirm,
 }: ConfirmPinModalProps) {
+  const t = useT()
   const user = useAppStore((s) => s.user)
+  const pinRequired = user.pinEnabled
   const [pin, setPin] = useState('')
   const [pinError, setPinError] = useState(false)
   const [apiErrorMessage, setApiErrorMessage] = useState('')
@@ -58,10 +61,13 @@ export default function ConfirmPinModal({
   }
 
   async function handleSubmit() {
-    if (pin.length !== 4 || submitting) return
-    if (pin !== CORRECT_PIN) {
-      setPinError(true)
-      return
+    if (submitting) return
+    if (pinRequired) {
+      if (pin.length !== 4) return
+      if (pin !== CORRECT_PIN) {
+        setPinError(true)
+        return
+      }
     }
     setApiErrorMessage('')
     setSubmitting(true)
@@ -74,7 +80,7 @@ export default function ConfirmPinModal({
         setStep('success')
       }
     } catch (err) {
-      setApiErrorMessage(isApiError(err) ? err.message : "Une erreur est survenue. Réessayez.")
+      setApiErrorMessage(isApiError(err) ? t(err.message) : t("Une erreur est survenue. Réessayez."))
     } finally {
       setSubmitting(false)
     }
@@ -107,26 +113,35 @@ export default function ConfirmPinModal({
               <span className="font-semibold text-slate-900">{formatCFA(amount)}</span>
             </div>
           </div>
-          <div className="mb-2 flex items-center gap-2 text-xs text-slate-500">
-            <Lock className="h-3.5 w-3.5" />
-            Entrez votre code PIN à 4 chiffres pour confirmer (indice : 1234)
-          </div>
-          <div className="mb-5 mt-3">
-            <PinPad
-              value={pin}
-              onChange={(v) => {
-                setPin(v)
-                setPinError(false)
-                setApiErrorMessage('')
-              }}
-              autoFocus
-              error={pinError || !!apiErrorMessage}
-            />
-            {pinError && <p className="mt-2 text-xs font-medium text-rose-500">Code PIN incorrect. Réessayez.</p>}
-            {apiErrorMessage && <p className="mt-2 text-xs font-medium text-rose-500">{apiErrorMessage}</p>}
-          </div>
-          <Button fullWidth onClick={handleSubmit} disabled={pin.length !== 4 || submitting}>
-            {submitting ? 'Un instant...' : confirmLabel}
+          {pinRequired ? (
+            <>
+              <div className="mb-2 flex items-center gap-2 text-xs text-slate-500">
+                <Lock className="h-3.5 w-3.5" />
+                {t('Entrez votre code PIN à 4 chiffres pour confirmer')} ({t('indice')} : 1234)
+              </div>
+              <div className="mb-5 mt-3">
+                <PinPad
+                  value={pin}
+                  onChange={(v) => {
+                    setPin(v)
+                    setPinError(false)
+                    setApiErrorMessage('')
+                  }}
+                  autoFocus
+                  error={pinError || !!apiErrorMessage}
+                />
+                {pinError && <p className="mt-2 text-xs font-medium text-rose-500">{t('Code PIN incorrect. Réessayez.')}</p>}
+              </div>
+            </>
+          ) : (
+            <div className="mb-5 flex items-center gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-500">
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              {t('Code PIN désactivé dans vos paramètres de sécurité — confirmation directe.')}
+            </div>
+          )}
+          {apiErrorMessage && <p className="-mt-3 mb-3 text-xs font-medium text-rose-500">{apiErrorMessage}</p>}
+          <Button fullWidth onClick={handleSubmit} disabled={(pinRequired && pin.length !== 4) || submitting}>
+            {submitting ? t('Un instant...') : t(confirmLabel)}
           </Button>
         </div>
       ) : (
@@ -134,13 +149,13 @@ export default function ConfirmPinModal({
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50">
             <CheckCircle2 className="h-9 w-9 text-emerald-500" />
           </div>
-          <p className="text-base font-semibold text-slate-900">Opération réussie</p>
-          <p className="mt-1 text-sm text-slate-500">Référence : {ref}</p>
+          <p className="text-base font-semibold text-slate-900">{t('Opération réussie')}</p>
+          <p className="mt-1 text-sm text-slate-500">{t('Référence')} : {ref}</p>
           <Button fullWidth icon={<Download className="h-4 w-4" />} className="mt-5" onClick={handleDownloadReceipt}>
-            Télécharger le reçu
+            {t('Télécharger le reçu')}
           </Button>
           <Button fullWidth variant="secondary" className="mt-2" onClick={handleClose}>
-            Terminé
+            {t('Terminé')}
           </Button>
         </div>
       )}

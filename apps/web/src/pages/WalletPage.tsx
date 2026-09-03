@@ -6,6 +6,7 @@ import Card from '../components/ui/Card'
 import BalanceCard from '../components/dashboard/BalanceCard'
 import TransactionRow from '../components/transactions/TransactionRow'
 import { useAppStore } from '../store/useAppStore'
+import { useT } from '../i18n/I18nContext'
 import type { TransactionKind } from '../types'
 
 const filters: { key: 'all' | TransactionKind; label: string }[] = [
@@ -18,6 +19,7 @@ const filters: { key: 'all' | TransactionKind; label: string }[] = [
 ]
 
 export default function WalletPage() {
+  const t = useT()
   const transactions = useAppStore((s) => s.transactions)
   const [filter, setFilter] = useState<'all' | TransactionKind>('all')
   const [query, setQuery] = useState('')
@@ -38,13 +40,13 @@ export default function WalletPage() {
 
         <Card className="p-5 sm:p-6">
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-base font-semibold text-slate-900">Historique des transactions</p>
+            <p className="text-base font-semibold text-slate-900">{t('Historique des transactions')}</p>
             <div className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2">
               <Search className="h-4 w-4 text-slate-400" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Rechercher une transaction..."
+                placeholder={t('Rechercher une transaction...')}
                 className="w-full text-sm outline-none placeholder:text-slate-400 sm:w-56"
               />
             </div>
@@ -59,13 +61,13 @@ export default function WalletPage() {
                   filter === f.key ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                {f.label}
+                {t(f.label)}
               </button>
             ))}
           </div>
 
           <div className="divide-y divide-slate-100">
-            {filtered.length === 0 && <p className="py-10 text-center text-sm text-slate-400">Aucune transaction trouvée.</p>}
+            {filtered.length === 0 && <p className="py-10 text-center text-sm text-slate-400">{t('Aucune transaction trouvée.')}</p>}
             {filtered.map((tx) => (
               <TransactionRow key={tx.id} tx={tx} />
             ))}

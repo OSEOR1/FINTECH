@@ -1,15 +1,17 @@
 import { useNavigate } from 'react-router-dom'
 import { quickServices } from '../../data/mockData'
+import { useT } from '../../i18n/I18nContext'
 import Card from '../ui/Card'
 
 export default function QuickServicesRow() {
   const navigate = useNavigate()
+  const t = useT()
   return (
     <Card className="p-5 sm:p-6">
       <div className="mb-4 flex items-center justify-between">
-        <p className="text-base font-semibold text-slate-900">Services rapides</p>
+        <p className="text-base font-semibold text-slate-900">{t('Services rapides')}</p>
         <button onClick={() => navigate('/credit')} className="text-sm font-medium text-brand-600 hover:text-brand-700">
-          Tous les services
+          {t('Tous les services')}
         </button>
       </div>
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">

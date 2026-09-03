@@ -73,6 +73,8 @@ export interface KycLevel {
   status: KycLevelStatus
 }
 
+export type AccountType = 'personal' | 'business'
+
 export interface UserProfile {
   name: string
   initials: string
@@ -86,4 +88,31 @@ export interface UserProfile {
   twoFaEnabled: boolean
   notificationsEnabled: boolean
   language: string
+  accountType: AccountType
+  companyName: string | null
+}
+
+export type TeamMemberStatus = 'invited' | 'active'
+
+export interface TeamMember {
+  id: string
+  name: string
+  email: string
+  role: string
+  initials: string
+  status: TeamMemberStatus
+  createdAt: number
+}
+
+export interface ApiKeyItem {
+  id: string
+  label: string
+  masked: string
+  active: boolean
+  createdAt: number
+}
+
+export interface NewApiKey extends ApiKeyItem {
+  /** The full plaintext value — only ever present right after creation. */
+  value: string
 }

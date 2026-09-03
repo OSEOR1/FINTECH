@@ -21,7 +21,7 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
-    @Value("${app.cors.allowed-origins}")
+    @Value("${app.cors.allowed-origins:*}")
     private String allowedOrigins;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
@@ -53,11 +53,21 @@ public class SecurityConfig {
     }
 
     private CorsConfigurationSource corsConfigurationSource() {
+        // Auth here is a Bearer token in the Authorization header, never a
+        // cookie — there's no browser-managed session to leak cross-origin,
+        // so it's safe to accept any origin by default. That matters
+        // because this backend is meant to be cloned and self-hosted: the
+        // web app might run on any port, a Flutter web build picks its own
+        // port too, and native iOS/Android clients aren't subject to CORS
+        // at all (it's a browser-only mechanism) but shouldn't need this
+        // file touched either way. Set CORS_ALLOWED_ORIGINS to a
+        // comma-separated list of real origins to lock this down for an
+        // actual production deployment instead of the "*" default.
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of(allowedOrigins.split(",")));
+        configuration.setAllowedOriginPatterns(List.of(allowedOrigins.split(",")));
         configuration.setAllowedMethods(List.of("GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
-        configuration.setAllowCredentials(true);
+        configuration.setAllowCredentials(false);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);

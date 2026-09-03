@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { Plus, Send, Download, FileText } from 'lucide-react'
 import Card from '../ui/Card'
 import IconTile from '../ui/IconTile'
+import { useT } from '../../i18n/I18nContext'
 
 const actions = [
   { key: 'recharge', label: 'Recharger', icon: Plus, color: 'bg-brand-50', textColor: 'text-brand-600', to: '/recharge' },
@@ -12,6 +13,7 @@ const actions = [
 
 export default function QuickActions() {
   const navigate = useNavigate()
+  const t = useT()
   return (
     <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
       {actions.map((action) => (
@@ -23,7 +25,7 @@ export default function QuickActions() {
           <IconTile color={action.color} textColor={action.textColor} size="lg">
             <action.icon className="h-6 w-6" />
           </IconTile>
-          <span className="text-sm font-semibold text-slate-800">{action.label}</span>
+          <span className="text-sm font-semibold text-slate-800">{t(action.label)}</span>
         </Card>
       ))}
     </div>

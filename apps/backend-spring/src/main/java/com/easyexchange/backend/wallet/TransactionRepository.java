@@ -8,4 +8,6 @@ import com.easyexchange.backend.user.User;
 
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {
     List<Transaction> findByOwnerOrderByCreatedAtDesc(User owner);
+
+    void deleteByOwner(User owner);
 }

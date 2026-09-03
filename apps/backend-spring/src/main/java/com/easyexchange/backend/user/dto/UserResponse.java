@@ -17,7 +17,9 @@ public record UserResponse(
         boolean pinEnabled,
         boolean twoFaEnabled,
         boolean notificationsEnabled,
-        String language) {
+        String language,
+        String accountType,
+        String companyName) {
 
     public static UserResponse from(User user) {
         return new UserResponse(
@@ -34,6 +36,8 @@ public record UserResponse(
                 user.isPinEnabled(),
                 user.isTwoFaEnabled(),
                 user.isNotificationsEnabled(),
-                user.getLanguage());
+                user.getLanguage(),
+                user.getAccountType().toWire(),
+                user.getCompanyName());
     }
 }

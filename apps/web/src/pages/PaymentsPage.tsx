@@ -4,6 +4,7 @@ import Topbar from '../components/layout/Topbar'
 import PageContainer from '../components/layout/PageContainer'
 import Card from '../components/ui/Card'
 import { useAppStore } from '../store/useAppStore'
+import { useT } from '../i18n/I18nContext'
 import { formatCFA } from '../lib/format'
 
 const groups = [
@@ -33,6 +34,7 @@ const groups = [
 
 export default function PaymentsPage() {
   const navigate = useNavigate()
+  const t = useT()
   const invoices = useAppStore((s) => s.invoices)
   const dueInvoices = invoices.filter((i) => i.status === 'due')
 
@@ -43,9 +45,9 @@ export default function PaymentsPage() {
         {dueInvoices.length > 0 && (
           <Card className="p-5 sm:p-6">
             <div className="mb-3 flex items-center justify-between">
-              <p className="text-base font-semibold text-slate-900">Factures à régler</p>
+              <p className="text-base font-semibold text-slate-900">{t('Factures à régler')}</p>
               <button onClick={() => navigate('/factures')} className="text-sm font-medium text-brand-600 hover:text-brand-700">
-                Voir tout
+                {t('Voir tout')}
               </button>
             </div>
             <div className="space-y-2">
@@ -61,7 +63,7 @@ export default function PaymentsPage() {
                     </div>
                     <div>
                       <p className="text-sm font-medium text-slate-800">{inv.label}</p>
-                      <p className="text-xs text-slate-400">Échéance {inv.dueDate}</p>
+                      <p className="text-xs text-slate-400">{t('Échéance')} {inv.dueDate}</p>
                     </div>
                   </div>
                   <span className="text-sm font-semibold text-slate-900">{formatCFA(inv.amount)}</span>
@@ -73,7 +75,7 @@ export default function PaymentsPage() {
 
         {groups.map((group) => (
           <Card key={group.title} className="p-5 sm:p-6">
-            <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">{group.title}</p>
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">{t(group.title)}</p>
             <div className="divide-y divide-slate-100">
               {group.items.map((item) => (
                 <button
@@ -86,7 +88,7 @@ export default function PaymentsPage() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-slate-800">{item.name}</p>
-                    <p className="text-xs text-slate-400">{item.desc}</p>
+                    <p className="text-xs text-slate-400">{t(item.desc)}</p>
                   </div>
                   <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" />
                 </button>

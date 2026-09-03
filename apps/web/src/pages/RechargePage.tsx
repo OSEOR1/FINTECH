@@ -1,38 +1,51 @@
 import { useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { CreditCard, CheckCircle2 } from 'lucide-react'
 import Topbar from '../components/layout/Topbar'
 import PageContainer from '../components/layout/PageContainer'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
 import ConfirmPinModal from '../components/ui/ConfirmPinModal'
 import CardPaymentModal from '../components/ui/CardPaymentModal'
+import PaymentMethodFields from '../components/ui/PaymentMethodFields'
 import { useAppStore } from '../store/useAppStore'
+import { useT } from '../i18n/I18nContext'
+import { usePaymentMethod } from '../hooks/usePaymentMethod'
+import { PAYMENT_CATEGORY_META, type PaymentCategory } from '../data/paymentMethods'
 import { formatCFA } from '../lib/format'
+import { mobileMoneyOperators, type MobileMoneyOperator } from '../data/mobileMoneyOperators'
 
-const methods = [
-  { id: 'Flooz Moov', color: 'bg-amber-100', textColor: 'text-amber-700', code: 'FLOOZ' },
-  { id: 'T-Money', color: 'bg-sky-100', textColor: 'text-sky-700', code: 'T-MNY' },
-  { id: 'Wave', color: 'bg-emerald-100', textColor: 'text-emerald-700', code: 'WAVE' },
-  { id: 'Carte bancaire', color: 'bg-indigo-100', textColor: 'text-indigo-700', code: 'CARD' },
-]
+const categories: PaymentCategory[] = ['mobile_money', 'card', 'paypal', 'crypto']
+
+function findOperatorByServiceName(name?: string): MobileMoneyOperator | undefined {
+  if (!name) return undefined
+  if (name.startsWith('Flooz')) return mobileMoneyOperators.find((o) => o.id === 'Togo-Flooz (Moov)')
+  if (name === 'T-Money') return mobileMoneyOperators.find((o) => o.id === 'Togo-T-Money')
+  if (name === 'Wave') return mobileMoneyOperators.find((o) => o.name === 'Wave')
+  return undefined
+}
 
 const quickAmounts = [5000, 10000, 25000, 50000, 100000]
 
 export default function RechargePage() {
   const location = useLocation()
+  const t = useT()
   const preselected = (location.state as { service?: string } | null)?.service
+  const preselectedOperator = findOperatorByServiceName(preselected)
   const recharge = useAppStore((s) => s.recharge)
 
-  const [method, setMethod] = useState(methods.find((m) => preselected?.includes(m.id))?.id ?? methods[0].id)
+  const method = usePaymentMethod({ operator: preselectedOperator })
+
   const [amount, setAmount] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [error, setError] = useState('')
 
   const amountNum = Number(amount.replace(/\D/g, '')) || 0
-  const isCardPayment = method === 'Carte bancaire'
 
   function handleSubmit() {
+    if (!method.validateMethod()) {
+      setError(method.methodError)
+      return
+    }
     if (!amountNum) {
       setError('Entrez un montant valide.')
       return
@@ -41,31 +54,18 @@ export default function RechargePage() {
     setModalOpen(true)
   }
 
+  const submitLabel =
+    method.category === 'crypto' ? t("J'ai envoyé les fonds") : method.category === 'paypal' ? t('Payer avec PayPal') : t('Recharger')
+  const SubmitIcon = PAYMENT_CATEGORY_META[method.category].icon
+
   return (
     <>
-      <Topbar title="Recharge" subtitle="Rechargez votre compte via mobile money ou carte" />
+      <Topbar title="Recharge" subtitle="Rechargez votre compte via mobile money, carte, PayPal ou crypto" />
       <PageContainer>
         <Card className="mx-auto w-full max-w-lg p-6 sm:p-7">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Méthode</p>
-          <div className="mb-6 grid grid-cols-2 gap-3">
-            {methods.map((m) => (
-              <button
-                key={m.id}
-                onClick={() => setMethod(m.id)}
-                className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-colors ${
-                  method === m.id ? 'border-brand-400 bg-brand-50/60' : 'border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${m.color} ${m.textColor} text-[10px] font-bold`}>
-                  {m.code}
-                </div>
-                <span className="text-sm font-medium text-slate-800">{m.id}</span>
-                {method === m.id && <CheckCircle2 className="ml-auto h-4 w-4 text-brand-600" />}
-              </button>
-            ))}
-          </div>
+          <PaymentMethodFields state={method} categories={categories} operators={mobileMoneyOperators} />
 
-          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Montant (FCFA)</p>
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{t('Montant (FCFA)')}</p>
           <input
             value={amount}
             onChange={(e) => {
@@ -78,7 +78,7 @@ export default function RechargePage() {
               error ? 'border-rose-400' : 'border-slate-200'
             }`}
           />
-          {error && <p className="mt-1.5 text-xs font-medium text-rose-500">{error}</p>}
+          {error && <p className="mt-1.5 text-xs font-medium text-rose-500">{t(error)}</p>}
 
           <div className="mt-3 flex flex-wrap gap-2">
             {quickAmounts.map((a) => (
@@ -95,22 +95,22 @@ export default function RechargePage() {
             ))}
           </div>
 
-          <Button fullWidth icon={<CreditCard className="h-4 w-4" />} className="mt-6" onClick={handleSubmit}>
-            Recharger
+          <Button fullWidth icon={<SubmitIcon className="h-4 w-4" />} className="mt-6" onClick={handleSubmit}>
+            {submitLabel}
           </Button>
         </Card>
       </PageContainer>
 
-      {isCardPayment ? (
+      {method.category === 'card' ? (
         <CardPaymentModal
           open={modalOpen}
           onClose={() => setModalOpen(false)}
-          title={`Recharge via ${method}`}
-          summaryLabel="Montant à créditer"
+          title={t('Recharge via Carte bancaire')}
+          summaryLabel={t('Montant à créditer')}
           amount={amountNum}
-          confirmLabel="Payer"
+          confirmLabel={t('Payer')}
           onConfirm={async () => {
-            const res = await recharge({ method, amount: amountNum })
+            const res = await recharge({ method: 'Carte bancaire', amount: amountNum })
             setAmount('')
             return res
           }}
@@ -119,12 +119,12 @@ export default function RechargePage() {
         <ConfirmPinModal
           open={modalOpen}
           onClose={() => setModalOpen(false)}
-          title={`Recharge via ${method}`}
-          summaryLabel="Montant à créditer"
+          title={`${t('Recharge via')} ${method.methodLabel()}`}
+          summaryLabel={t('Montant à créditer')}
           amount={amountNum}
-          confirmLabel="Confirmer la recharge"
+          confirmLabel={t('Confirmer la recharge')}
           onConfirm={async () => {
-            const res = await recharge({ method, amount: amountNum })
+            const res = await recharge({ method: method.methodLabel(), amount: amountNum })
             setAmount('')
             return res
           }}
