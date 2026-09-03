@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../core/api/api_exception.dart';
 import '../data/models/contact.dart';
 import '../data/models/invoice.dart';
 import '../data/models/kyc_level.dart';
@@ -28,18 +29,66 @@ class AppState extends ChangeNotifier {
   List<QuickService> quickServices = [];
   bool loading = true;
 
+  /// Set when the initial snapshot could not be fetched (backend down, no
+  /// network, expired session). The bootstrap screen offers a retry rather
+  /// than dropping the user into an empty dashboard.
+  String? loadError;
+
   int get dueInvoiceCount => invoices.where((i) => i.status == InvoiceStatus.due).length;
 
   Future<void> init() async {
     loading = true;
+    loadError = null;
     notifyListeners();
-    await _refreshAll();
+    try {
+      await _refreshAll();
+    } on ApiException catch (e) {
+      loadError = e.message;
+    } catch (_) {
+      loadError = 'Impossible de charger vos données.';
+    }
     loading = false;
     notifyListeners();
   }
 
+  /// Set when a pull-to-refresh fails. Unlike [loadError] this never blanks
+  /// the screen — the last good snapshot stays on display and the app just
+  /// reports that it could not update. Read once via [consumeRefreshError].
+  String? _refreshError;
+
+  /// Returns the pending refresh error (if any) and clears it, so a single
+  /// failure is reported once rather than on every rebuild.
+  String? consumeRefreshError() {
+    final error = _refreshError;
+    _refreshError = null;
+    return error;
+  }
+
+  /// Never throws: it is wired directly to four `RefreshIndicator`s, and an
+  /// unhandled rejection there leaves the spinner stuck.
   Future<void> refresh() async {
-    await _refreshAll();
+    try {
+      await _refreshAll();
+    } on ApiException catch (e) {
+      _refreshError = e.message;
+    } catch (_) {
+      _refreshError = 'Actualisation impossible.';
+    }
+    notifyListeners();
+  }
+
+  /// Drops every trace of the signed-in user (called on logout and on
+  /// session expiry) so the next account never sees the previous one's data.
+  void reset() {
+    user = null;
+    contacts = [];
+    transactions = [];
+    invoices = [];
+    operators = [];
+    kycLevels = [];
+    quickServices = [];
+    loading = true;
+    loadError = null;
     notifyListeners();
   }
 

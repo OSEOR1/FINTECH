@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../api/api_exception.dart';
 import '../format/formatters.dart';
 import '../theme/app_colors.dart';
 import 'pin_pad.dart';
@@ -53,21 +54,47 @@ class _ConfirmPinSheetState extends State<_ConfirmPinSheet> {
   bool _submitting = false;
   String? _ref;
 
+  /// Message returned by the API when the operation is refused — insufficient
+  /// balance, daily cap exceeded, server unreachable...
+  String? _apiError;
+
   Future<void> _submit() async {
     if (_pin.length != 4) return;
     if (_pin != _correctPin) {
       setState(() => _error = true);
       return;
     }
-    setState(() => _submitting = true);
-    final result = await widget.onConfirm();
+    setState(() {
+      _submitting = true;
+      _apiError = null;
+    });
+
+    ({String ref})? result;
+    try {
+      result = await widget.onConfirm();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _apiError = e.message;
+      });
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _apiError = 'Opération impossible pour le moment.';
+      });
+      return;
+    }
+
     if (!mounted) return;
     if (result == null) {
       setState(() => _submitting = false);
       return;
     }
     setState(() {
-      _ref = result.ref;
+      _ref = result!.ref;
       _submitting = false;
     });
   }
@@ -144,6 +171,30 @@ class _ConfirmPinSheetState extends State<_ConfirmPinSheet> {
         const Padding(
           padding: EdgeInsets.only(top: 8),
           child: Text('Code PIN incorrect. Réessayez.', style: TextStyle(color: AppColors.rose600, fontSize: 12)),
+        ),
+      if (_apiError != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.rose50,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.error_outline_rounded, size: 16, color: AppColors.rose600),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _apiError!,
+                    style: const TextStyle(color: AppColors.rose600, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       const SizedBox(height: 18),
       SizedBox(

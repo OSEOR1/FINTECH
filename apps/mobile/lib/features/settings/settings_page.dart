@@ -85,7 +85,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 const SizedBox(height: 12),
                 const _Label('Langue'),
                 DropdownButtonFormField<String>(
-                  value: _language,
+                  initialValue: _language,
                   items: _languages.map((l) => DropdownMenuItem(value: l, child: Text(l))).toList(),
                   onChanged: (v) => setState(() => _language = v ?? _language),
                 ),
@@ -121,7 +121,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 Switch(
                   value: user.notificationsEnabled,
                   onChanged: (_) => appState.toggleSecurity('notificationsEnabled'),
-                  activeColor: Colors.white,
+                  activeThumbColor: Colors.white,
                   activeTrackColor: AppColors.brand600,
                 ),
               ],

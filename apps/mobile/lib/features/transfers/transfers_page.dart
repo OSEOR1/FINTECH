@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_avatar.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/fade_in.dart';
 import '../../core/widgets/section_header.dart';
 import '../../core/widgets/transaction_tile.dart';
 import '../../data/models/transaction.dart';
@@ -34,7 +35,8 @@ class TransfersPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text("Envoyer de l'argent", style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                  const Text("Envoyer de l'argent",
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                   const SizedBox(height: 4),
                   const Text(
                     'Transfert instantané, frais fixes de 250 FCFA',
@@ -96,10 +98,11 @@ class TransfersPage extends StatelessWidget {
                   if (history.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 28),
-                      child: Text('Aucun transfert pour le moment.', style: TextStyle(color: AppColors.slate400)),
+                      child: Text('Aucun transfert pour le moment.',
+                          style: TextStyle(color: AppColors.slate400)),
                     ),
-                  for (final tx in history) ...[
-                    TransactionTile(tx: tx),
+                  for (final (i, tx) in history.indexed) ...[
+                    FadeIn.staggered(index: i, child: TransactionTile(tx: tx)),
                     if (tx != history.last) const Divider(),
                   ],
                 ],
