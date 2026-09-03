@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/fade_in.dart';
 
 /// Shared chrome for the login and signup screens.
 ///
@@ -24,47 +25,45 @@ class AuthScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The sheet and the space beneath it are both slate100, so letting the
+    // sheet stop at its natural height is indistinguishable from stretching
+    // it. That avoids IntrinsicHeight, whose intrinsic-width pass reports a
+    // spurious overflow for the hero's wordmark row (Flexible does not help
+    // there: a Row's intrinsic width is the sum of its children's).
     return Scaffold(
-      backgroundColor: AppColors.brand700,
-      body: SafeArea(
-        bottom: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              padding: EdgeInsets.zero,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                // IntrinsicHeight lets the sheet below claim whatever height
-                // the hero leaves over, so it reaches the bottom of short
-                // screens while still growing (and scrolling) on long forms.
-                child: IntrinsicHeight(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _Hero(title: title, subtitle: subtitle),
-                      Expanded(
-                        child: Container(
-                          decoration: const BoxDecoration(
-                            color: AppColors.slate100,
-                            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-                          ),
-                          padding: const EdgeInsets.fromLTRB(20, 28, 20, 28),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              ...children,
-                              const SizedBox(height: 20),
-                              footer,
-                            ],
-                          ),
-                        ),
+      backgroundColor: AppColors.slate100,
+      body: SingleChildScrollView(
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FadeIn(offsetY: 0, child: _Hero(title: title, subtitle: subtitle)),
+            Transform.translate(
+              // Pull the sheet up so its rounded corners overlap the gradient.
+              offset: const Offset(0, -24),
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: AppColors.slate100,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                ),
+                padding: const EdgeInsets.fromLTRB(20, 28, 20, 28),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FadeIn.staggered(
+                      index: 1,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: children,
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 20),
+                    FadeIn.staggered(index: 2, child: footer),
+                  ],
                 ),
               ),
-            );
-          },
+            ),
+          ],
         ),
       ),
     );
@@ -88,7 +87,10 @@ class _Hero extends StatelessWidget {
           colors: [AppColors.brand800, AppColors.brand500],
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(24, 32, 24, 40),
+      // No SafeArea above us any more: the gradient runs under the status bar
+      // (which is the look we want) and pads its content past it. The extra
+      // 24 at the bottom pays back the sheet's upward offset.
+      padding: EdgeInsets.fromLTRB(24, 32 + MediaQuery.paddingOf(context).top, 24, 64),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -108,9 +110,16 @@ class _Hero extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              const Text(
-                'easyExchange',
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16),
+              // Flexible, because IntrinsicHeight above measures this row at
+              // its intrinsic width — an unconstrained Text overflows that
+              // pass even though the row fits fine on screen.
+              const Flexible(
+                child: Text(
+                  'easyExchange',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16),
+                ),
               ),
             ],
           ),

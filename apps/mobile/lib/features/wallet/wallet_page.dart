@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/fade_in.dart';
 import '../../core/widgets/transaction_tile.dart';
 import '../../data/models/transaction.dart';
 import '../../state/app_state.dart';
@@ -92,8 +93,8 @@ class _WalletPageState extends State<WalletPage> {
                       padding: EdgeInsets.symmetric(vertical: 28),
                       child: Text('Aucune transaction trouvée.', style: TextStyle(color: AppColors.slate400)),
                     ),
-                  for (final tx in filtered) ...[
-                    TransactionTile(tx: tx),
+                  for (final (i, tx) in filtered.indexed) ...[
+                    FadeIn.staggered(index: i, child: TransactionTile(tx: tx)),
                     if (tx != filtered.last) const Divider(),
                   ],
                 ],

@@ -17,6 +17,29 @@ import '../../features/wallet/wallet_page.dart';
 import '../../features/withdraw/withdraw_page.dart';
 import '../../shell/app_shell.dart';
 import '../../state/auth_state.dart';
+import '../widgets/fade_in.dart';
+
+/// Full-screen routes ease in rather than cutting: a short fade with a few
+/// pixels of upward travel. The tab routes are deliberately excluded — they
+/// live in an IndexedStack where a transition would fight the bottom bar.
+CustomTransitionPage<void> _softPage(GoRouterState state, Widget child) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    transitionDuration: AppMotion.normal,
+    reverseTransitionDuration: AppMotion.fast,
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final eased = CurvedAnimation(parent: animation, curve: AppMotion.enter);
+      return FadeTransition(
+        opacity: eased,
+        child: SlideTransition(
+          position: Tween<Offset>(begin: const Offset(0, 0.02), end: Offset.zero).animate(eased),
+          child: child,
+        ),
+      );
+    },
+  );
+}
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -55,12 +78,12 @@ GoRouter createRouter(AuthState auth) {
       GoRoute(
         path: '/connexion',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const LoginPage(),
+        pageBuilder: (context, state) => _softPage(state, const LoginPage()),
       ),
       GoRoute(
         path: '/inscription',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const SignupPage(),
+        pageBuilder: (context, state) => _softPage(state, const SignupPage()),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => AppShell(navigationShell: navigationShell),
@@ -82,42 +105,44 @@ GoRouter createRouter(AuthState auth) {
       GoRoute(
         path: '/transferts/envoyer',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => SendMoneyFlowPage(contactId: state.uri.queryParameters['contactId']),
+        pageBuilder: (context, state) =>
+            _softPage(state, SendMoneyFlowPage(contactId: state.uri.queryParameters['contactId'])),
       ),
       GoRoute(
         path: '/portefeuille',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const WalletPage(),
+        pageBuilder: (context, state) => _softPage(state, const WalletPage()),
       ),
       GoRoute(
         path: '/recharge',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => RechargePage(presetMethod: state.uri.queryParameters['method']),
+        pageBuilder: (context, state) =>
+            _softPage(state, RechargePage(presetMethod: state.uri.queryParameters['method'])),
       ),
       GoRoute(
         path: '/retrait',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const WithdrawPage(),
+        pageBuilder: (context, state) => _softPage(state, const WithdrawPage()),
       ),
       GoRoute(
         path: '/credit',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const CreditPage(),
+        pageBuilder: (context, state) => _softPage(state, const CreditPage()),
       ),
       GoRoute(
         path: '/factures',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const InvoicesPage(),
+        pageBuilder: (context, state) => _softPage(state, const InvoicesPage()),
       ),
       GoRoute(
         path: '/kyc',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const KycPage(),
+        pageBuilder: (context, state) => _softPage(state, const KycPage()),
       ),
       GoRoute(
         path: '/parametres',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const SettingsPage(),
+        pageBuilder: (context, state) => _softPage(state, const SettingsPage()),
       ),
     ],
   );

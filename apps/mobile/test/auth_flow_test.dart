@@ -149,4 +149,27 @@ void main() {
       expect(find.text('Un compte existe déjà avec cet email.'), findsOneWidget);
     });
   });
+
+  group('layout', () {
+    // A RenderFlex overflow throws inside a widget test, so simply pumping
+    // each screen at real handset sizes is the assertion. 320 is the
+    // narrowest phone worth supporting; 375 is the common case.
+    for (final size in const [Size(320, 640), Size(375, 812), Size(414, 896)]) {
+      testWidgets('login and signup fit $size without overflowing', (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final auth = await _authState(_neverCalled);
+
+        await tester.pumpWidget(_host(auth, const LoginPage()));
+        await tester.pumpAndSettle();
+        expect(find.text('Se connecter'), findsOneWidget);
+
+        await tester.pumpWidget(_host(auth, const SignupPage()));
+        await tester.pumpAndSettle();
+        expect(find.text('Créer mon compte'), findsOneWidget);
+      });
+    }
+  });
 }

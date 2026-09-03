@@ -51,8 +51,11 @@ class _SignupPageState extends State<SignupPage> {
     return AuthScaffold(
       title: 'Créer votre compte',
       subtitle: 'Quelques informations et votre portefeuille easyExchange est prêt.',
-      footer: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
+      // Wrap, not Row: at 320 px the prompt and the link together exceed the
+      // sheet's width and a Row overflows instead of moving to two lines.
+      footer: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           const Text('Déjà inscrit ?', style: TextStyle(color: AppColors.slate500, fontSize: 13)),
           TextButton(

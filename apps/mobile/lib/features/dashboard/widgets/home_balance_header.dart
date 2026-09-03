@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/format/formatters.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/fade_in.dart';
 import '../../../state/app_state.dart';
 
 class HomeBalanceHeader extends StatefulWidget {
@@ -43,7 +44,8 @@ class _HomeBalanceHeaderState extends State<HomeBalanceHeader> {
                 children: [
                   Text(
                     'Bonjour \u{1F44B}\n${user.name}',
-                    style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700, height: 1.3),
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700, height: 1.3),
                   ),
                   InkWell(
                     onTap: widget.onNotifications,
@@ -51,7 +53,8 @@ class _HomeBalanceHeaderState extends State<HomeBalanceHeader> {
                     child: Container(
                       width: 38,
                       height: 38,
-                      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.15), shape: BoxShape.circle),
+                      decoration:
+                          BoxDecoration(color: Colors.white.withValues(alpha: 0.15), shape: BoxShape.circle),
                       child: const Icon(Icons.notifications_none_rounded, color: Colors.white, size: 20),
                     ),
                   ),
@@ -73,7 +76,11 @@ class _HomeBalanceHeaderState extends State<HomeBalanceHeader> {
                       children: [
                         const Text(
                           'SOLDE DISPONIBLE',
-                          style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.4),
+                          style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.4),
                         ),
                         InkWell(
                           onTap: () => setState(() => _hidden = !_hidden),
@@ -86,11 +93,18 @@ class _HomeBalanceHeaderState extends State<HomeBalanceHeader> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    Text(
-                      _hidden ? '••• •••' : Formatters.amount(user.balance),
-                      style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800),
+                    SoftSwitcher(
+                      child: Text(
+                        _hidden ? '••• •••' : Formatters.amount(user.balance),
+                        // Keyed on the text so a new balance (or toggling
+                        // visibility) cross-fades instead of snapping.
+                        key: ValueKey(_hidden ? 'hidden' : user.balance),
+                        style:
+                            const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800),
+                      ),
                     ),
-                    const Text('FCFA', style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
+                    const Text('FCFA',
+                        style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
                   ],
                 ),
               ),
@@ -133,7 +147,8 @@ class _StatBox extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14)),
+      decoration:
+          BoxDecoration(color: Colors.white.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -43,8 +43,11 @@ class _LoginPageState extends State<LoginPage> {
     return AuthScaffold(
       title: 'Bon retour 👋',
       subtitle: 'Connectez-vous pour accéder à votre portefeuille et à vos transferts.',
-      footer: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
+      // Wrap, not Row: at 320 px the prompt and the link together exceed the
+      // sheet's width and a Row overflows instead of moving to two lines.
+      footer: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           const Text('Pas encore de compte ?', style: TextStyle(color: AppColors.slate500, fontSize: 13)),
           TextButton(
