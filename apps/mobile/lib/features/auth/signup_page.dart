@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../data/models/user_profile.dart';
 import '../../state/auth_state.dart';
 import 'widgets/auth_scaffold.dart';
 
@@ -19,7 +20,9 @@ class _SignupPageState extends State<SignupPage> {
   final _email = TextEditingController();
   final _phone = TextEditingController();
   final _password = TextEditingController();
+  final _company = TextEditingController();
   bool _obscure = true;
+  AccountType _accountType = AccountType.personal;
 
   @override
   void dispose() {
@@ -27,6 +30,7 @@ class _SignupPageState extends State<SignupPage> {
     _email.dispose();
     _phone.dispose();
     _password.dispose();
+    _company.dispose();
     super.dispose();
   }
 
@@ -40,6 +44,8 @@ class _SignupPageState extends State<SignupPage> {
       email: _email.text.trim(),
       phone: _phone.text.trim(),
       password: _password.text,
+      accountType: _accountType,
+      companyName: _accountType == AccountType.business ? _company.text.trim() : null,
     );
     if (!ok && mounted) FocusScope.of(context).unfocus();
   }
@@ -79,7 +85,39 @@ class _SignupPageState extends State<SignupPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (auth.error != null) AuthErrorBanner(message: auth.error!),
-              const AuthFieldLabel('Nom complet'),
+              const AuthFieldLabel('Type de compte'),
+              _AccountTypePicker(
+                value: _accountType,
+                onChanged: (type) => setState(() => _accountType = type),
+              ),
+              const SizedBox(height: 16),
+              // Slides in only for business accounts — the field is enforced
+                // server-side there and irrelevant for personal.
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: _accountType == AccountType.business
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const AuthFieldLabel("Nom de l'entreprise"),
+                          TextFormField(
+                            controller: _company,
+                            textCapitalization: TextCapitalization.words,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(hintText: 'Kapi Consult SARL'),
+                            validator: (value) => _accountType == AccountType.business &&
+                                    (value?.trim() ?? '').isEmpty
+                                ? "Le nom de l'entreprise est requis."
+                                : null,
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              AuthFieldLabel(_accountType == AccountType.business ? 'Nom du responsable' : 'Nom complet'),
               TextFormField(
                 controller: _name,
                 textCapitalization: TextCapitalization.words,
@@ -161,6 +199,107 @@ class _SignupPageState extends State<SignupPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Two-option segmented control for choosing the account type — a soft-pill
+/// look that stays inside the auth screen's palette.
+class _AccountTypePicker extends StatelessWidget {
+  const _AccountTypePicker({required this.value, required this.onChanged});
+
+  final AccountType value;
+  final ValueChanged<AccountType> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.slate200.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _AccountTypeOption(
+              icon: Icons.person_outline_rounded,
+              label: 'Particulier',
+              selected: value == AccountType.personal,
+              onTap: () => onChanged(AccountType.personal),
+            ),
+          ),
+          Expanded(
+            child: _AccountTypeOption(
+              icon: Icons.storefront_outlined,
+              label: 'Entreprise',
+              selected: value == AccountType.business,
+              onTap: () => onChanged(AccountType.business),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccountTypeOption extends StatelessWidget {
+  const _AccountTypeOption({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        color: selected ? Colors.white : Colors.transparent,
+        borderRadius: BorderRadius.circular(11),
+        boxShadow: selected
+            ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 6, offset: const Offset(0, 2))]
+            : const [],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(11),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            // Row must be able to shrink so a narrow phone (320px) doesn't
+            // report an overflow when the icon + label barely fit.
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 16, color: selected ? AppColors.brand600 : AppColors.slate500),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? AppColors.brand600 : AppColors.slate500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

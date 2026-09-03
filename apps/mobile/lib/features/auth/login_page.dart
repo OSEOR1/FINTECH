@@ -41,7 +41,9 @@ class _LoginPageState extends State<LoginPage> {
     final auth = context.watch<AuthState>();
 
     return AuthScaffold(
-      title: 'Bon retour 👋',
+      // No emoji here either — see home_balance_header.dart for why the wave
+      // hand is a Material icon instead of a codepoint.
+      title: 'Bon retour',
       subtitle: 'Connectez-vous pour accéder à votre portefeuille et à vos transferts.',
       // Wrap, not Row: at 320 px the prompt and the link together exceed the
       // sheet's width and a Row overflows instead of moving to two lines.

@@ -4,6 +4,17 @@ import 'app_colors.dart';
 class AppTheme {
   AppTheme._();
 
+  /// System emoji families, in priority order — Roboto has no glyphs for
+  /// emoji, and Flutter web bundles nothing else, so a codepoint like 👋
+  /// renders as a tofu box unless we point the engine at the OS's emoji
+  /// font explicitly.
+  static const List<String> _emojiFallbacks = [
+    'Noto Color Emoji', // Android, Linux
+    'Apple Color Emoji', // iOS, macOS
+    'Segoe UI Emoji', // Windows
+    'Twemoji Mozilla', // Firefox
+  ];
+
   static ThemeData light() {
     final base = ThemeData(
       useMaterial3: true,
@@ -14,6 +25,7 @@ class AppTheme {
       ),
       scaffoldBackgroundColor: AppColors.slate100,
       fontFamily: 'Roboto',
+      fontFamilyFallback: _emojiFallbacks,
     );
 
     return base.copyWith(

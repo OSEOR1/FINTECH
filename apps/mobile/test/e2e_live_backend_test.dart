@@ -6,6 +6,7 @@ import 'package:easyexchange_mobile/core/api/token_storage.dart';
 import 'package:easyexchange_mobile/core/config/app_config.dart';
 import 'package:easyexchange_mobile/data/auth/auth_api.dart';
 import 'package:easyexchange_mobile/data/models/invoice.dart';
+import 'package:easyexchange_mobile/data/models/user_profile.dart';
 import 'package:easyexchange_mobile/data/repository/api_app_repository.dart';
 import 'package:easyexchange_mobile/state/app_state.dart';
 import 'package:easyexchange_mobile/state/auth_state.dart';
@@ -72,17 +73,20 @@ void main() {
     expect(app.loadError, isNull);
   }
 
-  test('registers, loads the full snapshot, and seeds welcome data', () async {
+  test('registers, loads the full snapshot, and defaults to a personal account', () async {
     await registerAndLoad();
 
     expect(auth.isAuthenticated, isTrue);
     expect(app.user, isNotNull);
     expect(app.user!.name, 'Test E2E');
     expect(app.user!.accountNumber, startsWith('EX-'));
-    // DemoDataSeeder gives every new account a starting balance and catalog.
-    expect(app.user!.balance, greaterThan(0));
-    expect(app.contacts, isNotEmpty);
-    expect(app.transactions, isNotEmpty);
+    expect(app.user!.accountType, AccountType.personal);
+    // DemoDataSeeder was removed; a fresh account starts empty.
+    expect(app.user!.balance, 0);
+    expect(app.contacts, isEmpty);
+    expect(app.transactions, isEmpty);
+    expect(app.invoices, isEmpty);
+    // Catalogue data (operators, KYC levels) is still seeded on startup.
     expect(app.operators, isNotEmpty);
     expect(app.kycLevels, hasLength(3));
     expect(app.operators.map((o) => o.id), contains('togocel'));
@@ -90,14 +94,15 @@ void main() {
 
   test('recharge credits the balance and prepends a transaction', () async {
     await registerAndLoad();
-    final before = app.user!.balance;
-    final txCount = app.transactions.length;
+    // Fresh accounts start at 0 and have no transactions since DemoDataSeeder was removed.
+    expect(app.user!.balance, 0);
+    expect(app.transactions, isEmpty);
 
     final result = await app.recharge(method: 'Flooz', amount: 50000);
 
     expect(result.ref, startsWith('FLO-'));
-    expect(app.user!.balance, before + 50000);
-    expect(app.transactions.length, txCount + 1);
+    expect(app.user!.balance, 50000);
+    expect(app.transactions, hasLength(1));
   });
 
   test('transfer debits amount plus the 250 F fee and creates the contact', () async {
@@ -113,11 +118,17 @@ void main() {
     expect(app.contacts.map((c) => c.phone), contains('+22899887766'));
   });
 
-  test('paying an invoice marks it paid and debits the balance', () async {
+  test('paying an invoice from the wallet marks it paid and debits the balance', () async {
     await registerAndLoad();
     await app.recharge(method: 'Flooz', amount: 50000);
 
-    final invoice = app.invoices.firstWhere((i) => i.status == InvoiceStatus.due);
+    // Since seed invoices are gone we create one ourselves before paying it.
+    final invoice = await app.createInvoice(
+      provider: 'CEET',
+      category: 'Électricité',
+      amount: 12500,
+      dueDate: '2026-04-30',
+    );
     final before = app.user!.balance;
 
     final result = await app.payInvoice(invoice.id);
@@ -125,6 +136,27 @@ void main() {
     expect(result, isNotNull);
     expect(app.user!.balance, before - invoice.amount);
     expect(app.invoices.firstWhere((i) => i.id == invoice.id).status, InvoiceStatus.paid);
+  });
+
+  test('paying an invoice with an external method leaves the balance untouched', () async {
+    await registerAndLoad();
+    await app.recharge(method: 'Flooz', amount: 50000);
+
+    final invoice = await app.createInvoice(
+      provider: 'CEET',
+      category: 'Électricité',
+      amount: 12500,
+      dueDate: '2026-04-30',
+    );
+    final before = app.user!.balance;
+
+    await app.payInvoice(invoice.id, method: 'Flooz Moov');
+
+    expect(app.user!.balance, before);
+    expect(app.invoices.firstWhere((i) => i.id == invoice.id).status, InvoiceStatus.paid);
+    // The audit trail still records the payment, tagged with the method used.
+    final tx = app.transactions.firstWhere((t) => t.label == invoice.label);
+    expect(tx.meta, contains('Flooz Moov'));
   });
 
   test('buying a credit plan debits its price', () async {
@@ -191,6 +223,85 @@ void main() {
 
     expect(app.user, isNotNull);
     expect(app.loadError, isNull);
+  });
+
+  test('business registration stores the company name', () async {
+    final ok = await auth.register(
+      name: 'Ama Sena',
+      email: email,
+      phone: '+2289${DateTime.now().microsecondsSinceEpoch % 10000000}',
+      password: 'motdepasse123',
+      accountType: AccountType.business,
+      companyName: 'Kapi Consult SARL',
+    );
+    expect(ok, isTrue, reason: auth.error ?? 'registration failed');
+    await app.init();
+
+    expect(app.user!.accountType, AccountType.business);
+    expect(app.user!.companyName, 'Kapi Consult SARL');
+  });
+
+  test('business surface: create-list-revoke API key round-trip', () async {
+    final ok = await auth.register(
+      name: 'Ama Sena',
+      email: email,
+      phone: '+2289${DateTime.now().microsecondsSinceEpoch % 10000000}',
+      password: 'motdepasse123',
+      accountType: AccountType.business,
+      companyName: 'Kapi Consult SARL',
+    );
+    expect(ok, isTrue);
+    await app.init();
+
+    final created = await app.createApiKey(label: 'POS caisse Lomé');
+    expect(created.value, isNotEmpty);
+    expect(app.apiKeys.map((k) => k.label), contains('POS caisse Lomé'));
+    expect(app.apiKeys.single.masked, startsWith('ex_live_'));
+
+    await app.revokeApiKey(created.id);
+    expect(app.apiKeys, isEmpty);
+  });
+
+  test('business surface: invite and remove a team member', () async {
+    final ok = await auth.register(
+      name: 'Ama Sena',
+      email: email,
+      phone: '+2289${DateTime.now().microsecondsSinceEpoch % 10000000}',
+      password: 'motdepasse123',
+      accountType: AccountType.business,
+      companyName: 'Kapi Consult SARL',
+    );
+    expect(ok, isTrue);
+    await app.init();
+
+    final member = await app.inviteTeamMember(
+      name: 'Koffi Mensah',
+      email: 'koffi.${DateTime.now().microsecondsSinceEpoch}@kapi.tg',
+      role: 'Caissier',
+    );
+    expect(app.teamMembers, hasLength(1));
+
+    await app.removeTeamMember(member.id);
+    expect(app.teamMembers, isEmpty);
+  });
+
+  test('delete-account with the wrong password is refused', () async {
+    await registerAndLoad();
+
+    final ok = await auth.deleteAccount(password: 'mauvais');
+
+    expect(ok, isFalse);
+    expect(auth.isAuthenticated, isTrue);
+    expect(auth.error, isNotNull);
+  });
+
+  test('delete-account with the right password clears the session', () async {
+    await registerAndLoad();
+
+    final ok = await auth.deleteAccount(password: 'motdepasse123');
+
+    expect(ok, isTrue);
+    expect(auth.isAuthenticated, isFalse);
   });
   }, skip: _e2eEnabled ? null : 'live backend suite — run with --dart-define=E2E=true');
 }

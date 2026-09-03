@@ -54,40 +54,45 @@ class TransfersPage extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 18),
-            const SectionHeader(title: 'Contacts fréquents'),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 92,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: contacts.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (context, i) {
-                  final c = contacts[i];
-                  return InkWell(
-                    onTap: () => context.push('/transferts/envoyer?contactId=${c.id}'),
-                    borderRadius: BorderRadius.circular(14),
-                    child: SizedBox(
-                      width: 72,
-                      child: Column(
-                        children: [
-                          AppAvatar(initials: c.initials),
-                          const SizedBox(height: 6),
-                          Text(
-                            c.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
-                          ),
-                        ],
+            // Hide the whole "Contacts fréquents" strip when there are none —
+            // the backend no longer seeds any, so a fresh account otherwise
+            // shows a bare 92px band with just a section header floating.
+            if (contacts.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              const SectionHeader(title: 'Contacts fréquents'),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 92,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: contacts.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                  itemBuilder: (context, i) {
+                    final c = contacts[i];
+                    return InkWell(
+                      onTap: () => context.push('/transferts/envoyer?contactId=${c.id}'),
+                      borderRadius: BorderRadius.circular(14),
+                      child: SizedBox(
+                        width: 72,
+                        child: Column(
+                          children: [
+                            AppAvatar(initials: c.initials),
+                            const SizedBox(height: 6),
+                            Text(
+                              c.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
+            ],
             const SizedBox(height: 18),
             const SectionHeader(title: 'Historique des transferts'),
             const SizedBox(height: 8),

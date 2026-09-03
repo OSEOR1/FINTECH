@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:easyexchange_mobile/core/api/api_client.dart';
 import 'package:easyexchange_mobile/core/api/token_storage.dart';
 import 'package:easyexchange_mobile/core/theme/app_theme.dart';
@@ -147,6 +149,99 @@ void main() {
       await _submit(tester, 'Créer mon compte');
 
       expect(find.text('Un compte existe déjà avec cet email.'), findsOneWidget);
+    });
+
+    testWidgets('sends account_type=personal by default', (tester) async {
+      final requests = <http.Request>[];
+      final auth = await _authState(MockClient((request) async {
+        requests.add(request);
+        return http.Response(
+          '{"user":{"id":1},"access":"a","refresh":"r"}',
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }));
+      await tester.pumpWidget(_host(auth, const SignupPage()));
+
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'Afi Koami');
+      await tester.enterText(fields.at(1), 'afi@easyexchange.tg');
+      await tester.enterText(fields.at(2), '+22890000000');
+      await tester.enterText(fields.at(3), 'motdepasse123');
+      await _submit(tester, 'Créer mon compte');
+
+      final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
+      expect(body['account_type'], 'personal');
+      expect(body.containsKey('company_name'), isFalse);
+    });
+
+    testWidgets('switching to business sends account_type + company_name and requires a name', (tester) async {
+      final requests = <http.Request>[];
+      final auth = await _authState(MockClient((request) async {
+        requests.add(request);
+        return http.Response(
+          '{"user":{"id":2},"access":"a","refresh":"r"}',
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }));
+      await tester.pumpWidget(_host(auth, const SignupPage()));
+
+      await tester.tap(find.text('Entreprise'));
+      await tester.pumpAndSettle();
+
+      // The nom-entreprise field appears; leaving it empty must block submit.
+      final fieldsAfter = find.byType(TextFormField);
+      expect(fieldsAfter.evaluate().length, 5);
+      await tester.enterText(fieldsAfter.at(1), 'Afi Koami'); // Nom du responsable
+      await tester.enterText(fieldsAfter.at(2), 'ama@kapi.tg');
+      await tester.enterText(fieldsAfter.at(3), '+22890000000');
+      await tester.enterText(fieldsAfter.at(4), 'motdepasse123');
+      await _submit(tester, 'Créer mon compte');
+      expect(find.text("Le nom de l'entreprise est requis."), findsOneWidget);
+      expect(requests, isEmpty);
+
+      await tester.enterText(fieldsAfter.at(0), 'Kapi Consult SARL');
+      await _submit(tester, 'Créer mon compte');
+
+      final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
+      expect(body['account_type'], 'business');
+      expect(body['company_name'], 'Kapi Consult SARL');
+    });
+  });
+
+  group('delete account', () {
+    testWidgets('clears the session on success', (tester) async {
+      final auth = await _authState(MockClient((request) async {
+        expect(request.method, 'DELETE');
+        return http.Response('', 204);
+      }));
+      // Pretend we're signed in first.
+      await auth.login(email: 'a@b.tg', password: 'ignored');
+
+      final ok = await auth.deleteAccount(password: 'motdepasse123');
+      expect(ok, isTrue);
+      expect(auth.isAuthenticated, isFalse);
+    });
+
+    testWidgets('a wrong password surfaces the API message and keeps the session', (tester) async {
+      final auth = await _authState(MockClient((request) async {
+        if (request.method == 'DELETE') {
+          return http.Response(
+            '{"detail":"Mot de passe incorrect."}',
+            400,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('{"access":"a","refresh":"r"}', 200, headers: {'content-type': 'application/json'});
+      }));
+      await auth.login(email: 'a@b.tg', password: 'ignored');
+      expect(auth.isAuthenticated, isTrue);
+
+      final ok = await auth.deleteAccount(password: 'mauvais');
+      expect(ok, isFalse);
+      expect(auth.isAuthenticated, isTrue);
+      expect(auth.error, 'Mot de passe incorrect.');
     });
   });
 

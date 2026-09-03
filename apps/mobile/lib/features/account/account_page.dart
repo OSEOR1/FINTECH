@@ -31,10 +31,42 @@ class AccountPage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(user.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              user.isBusiness && (user.companyName?.isNotEmpty ?? false)
+                                  ? user.companyName!
+                                  : user.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5),
+                            ),
+                          ),
+                          if (user.isBusiness)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: AppColors.brand50,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: const Text(
+                                'ENTREPRISE',
+                                style: TextStyle(
+                                  color: AppColors.brand700,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.6,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                       const SizedBox(height: 2),
-                      Text('${user.levelLabel} · ${user.accountNumber}',
-                          style: const TextStyle(color: AppColors.slate400, fontSize: 12)),
+                      Text(
+                        user.isBusiness ? '${user.name} · ${user.accountNumber}' : '${user.levelLabel} · ${user.accountNumber}',
+                        style: const TextStyle(color: AppColors.slate400, fontSize: 12),
+                      ),
                     ],
                   ),
                 ),
@@ -81,6 +113,29 @@ class AccountPage extends StatelessWidget {
               ],
             ),
           ),
+          // Business-only surfaces — surfaced from Compte for parity with the
+          // dedicated pages the web app added.
+          if (user.isBusiness) ...[
+            const SizedBox(height: 16),
+            AppCard(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Column(
+                children: [
+                  _MenuTile(
+                    icon: Icons.groups_2_outlined,
+                    label: 'Équipe',
+                    onTap: () => context.push('/entreprise/equipe'),
+                  ),
+                  const Divider(height: 1),
+                  _MenuTile(
+                    icon: Icons.vpn_key_outlined,
+                    label: "Clés d'API",
+                    onTap: () => context.push('/entreprise/api'),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           AppCard(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),

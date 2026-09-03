@@ -1,3 +1,7 @@
+/// Individual (default) vs company account. Kept as an enum instead of a
+/// raw string so switches over it are exhaustive.
+enum AccountType { personal, business }
+
 class UserProfile {
   final String name;
   final String initials;
@@ -11,6 +15,10 @@ class UserProfile {
   final bool twoFaEnabled;
   final bool notificationsEnabled;
   final String language;
+  final AccountType accountType;
+
+  /// Non-null only on business accounts.
+  final String? companyName;
 
   const UserProfile({
     required this.name,
@@ -25,7 +33,11 @@ class UserProfile {
     required this.twoFaEnabled,
     required this.notificationsEnabled,
     required this.language,
+    this.accountType = AccountType.personal,
+    this.companyName,
   });
+
+  bool get isBusiness => accountType == AccountType.business;
 
   UserProfile copyWith({
     String? name,
@@ -36,6 +48,7 @@ class UserProfile {
     bool? pinEnabled,
     bool? twoFaEnabled,
     bool? notificationsEnabled,
+    String? companyName,
   }) {
     return UserProfile(
       name: name ?? this.name,
@@ -50,6 +63,8 @@ class UserProfile {
       twoFaEnabled: twoFaEnabled ?? this.twoFaEnabled,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
       language: language ?? this.language,
+      accountType: accountType,
+      companyName: companyName ?? this.companyName,
     );
   }
 }

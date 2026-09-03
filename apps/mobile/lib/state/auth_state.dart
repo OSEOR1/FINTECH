@@ -4,6 +4,7 @@ import '../core/api/api_exception.dart';
 import '../core/api/token_storage.dart';
 import '../core/config/app_config.dart';
 import '../data/auth/auth_api.dart';
+import '../data/models/user_profile.dart';
 
 enum AuthStatus {
   /// Still reading the stored token pair from disk.
@@ -58,8 +59,42 @@ class AuthState extends ChangeNotifier {
     required String email,
     required String phone,
     required String password,
+    AccountType accountType = AccountType.personal,
+    String? companyName,
   }) {
-    return _run(() => _api.register(name: name, email: email, phone: phone, password: password));
+    return _run(() => _api.register(
+          name: name,
+          email: email,
+          phone: phone,
+          password: password,
+          accountType: accountType,
+          companyName: companyName,
+        ));
+  }
+
+  /// Deletes the current account after re-verifying the given password, then
+  /// clears the local session so the router falls back to the login screen.
+  /// Distinct from [logout] so callers can distinguish deliberate destruction
+  /// from a plain sign-out (analytics, undo copy, etc.).
+  Future<bool> deleteAccount({required String password}) async {
+    _busy = true;
+    _error = null;
+    notifyListeners();
+    try {
+      await _api.deleteAccount(password: password);
+      await _tokens.clear();
+      _status = AuthStatus.unauthenticated;
+      return true;
+    } on ApiException catch (e) {
+      _error = e.message;
+      return false;
+    } catch (_) {
+      _error = 'Une erreur inattendue est survenue.';
+      return false;
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
   }
 
   Future<bool> _run(Future<({String access, String refresh})> Function() action) async {

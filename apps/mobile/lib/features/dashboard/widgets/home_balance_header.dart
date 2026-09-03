@@ -42,10 +42,29 @@ class _HomeBalanceHeaderState extends State<HomeBalanceHeader> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Bonjour \u{1F44B}\n${user.name}',
-                    style: const TextStyle(
-                        color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700, height: 1.3),
+                  // Material icon rather than the 👋 emoji: on Flutter web
+                  // (CanvasKit) system emoji fonts aren't bundled and render
+                  // as a tofu box. `waving_hand_rounded` ships with Material
+                  // Icons, so it works on every platform without extra assets.
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Bonjour\n${user.name}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700, height: 1.3),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Icon(Icons.waving_hand_rounded, color: Color(0xFFFFC93A), size: 20),
+                        ),
+                      ],
+                    ),
                   ),
                   InkWell(
                     onTap: widget.onNotifications,

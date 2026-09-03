@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import '../../features/account/account_page.dart';
 import '../../features/auth/login_page.dart';
 import '../../features/auth/signup_page.dart';
+import '../../features/business/api_keys_page.dart';
+import '../../features/business/team_page.dart';
 import '../../features/credit/credit_page.dart';
 import '../../features/dashboard/dashboard_page.dart';
 import '../../features/invoices/invoices_page.dart';
@@ -143,6 +145,16 @@ GoRouter createRouter(AuthState auth) {
         path: '/parametres',
         parentNavigatorKey: rootNavigatorKey,
         pageBuilder: (context, state) => _softPage(state, const SettingsPage()),
+      ),
+      GoRoute(
+        path: '/entreprise/api',
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => _softPage(state, const ApiKeysPage()),
+      ),
+      GoRoute(
+        path: '/entreprise/equipe',
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => _softPage(state, const TeamPage()),
       ),
     ],
   );

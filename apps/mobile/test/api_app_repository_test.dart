@@ -5,7 +5,9 @@ import 'package:easyexchange_mobile/core/api/api_exception.dart';
 import 'package:easyexchange_mobile/core/api/token_storage.dart';
 import 'package:easyexchange_mobile/data/models/contact.dart';
 import 'package:easyexchange_mobile/data/models/invoice.dart';
+import 'package:easyexchange_mobile/data/models/team_member.dart';
 import 'package:easyexchange_mobile/data/models/transaction.dart';
+import 'package:easyexchange_mobile/data/models/user_profile.dart';
 import 'package:easyexchange_mobile/data/repository/api_app_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -70,6 +72,36 @@ void main() {
       expect(user.accountNumber, 'EX-2026-000123');
       expect(user.balance, 245800.00);
       expect(user.twoFaEnabled, isFalse);
+      // account_type absent -> falls back to personal, matching AccountType.fromWire.
+      expect(user.accountType, AccountType.personal);
+      expect(user.companyName, isNull);
+    });
+
+    test('maps a business account with its company name', () async {
+      final (repo, _) = await _repo((_) async => _json({
+            'id': 2,
+            'name': 'Ama Sena',
+            'initials': 'AS',
+            'email': 'ama@kapi.tg',
+            'phone': '+22890111111',
+            'account_number': 'EX-2026-000456',
+            'level_label': 'Niveau basique',
+            'kyc_level': 1,
+            'balance': '0.00',
+            'verified': false,
+            'pin_enabled': true,
+            'two_fa_enabled': true,
+            'notifications_enabled': true,
+            'language': 'Français',
+            'account_type': 'business',
+            'company_name': 'Kapi Consult SARL',
+          }));
+
+      final user = await repo.fetchUser();
+
+      expect(user.accountType, AccountType.business);
+      expect(user.isBusiness, isTrue);
+      expect(user.companyName, 'Kapi Consult SARL');
     });
 
     test('maps transaction kind, status and negative amounts', () async {
@@ -173,6 +205,140 @@ void main() {
 
       expect(jsonDecode(seen.single.body)['amount'], '15000');
       expect(result.total, 15250.00);
+    });
+
+    test('pay-invoice omits the body when no method is chosen (wallet default)', () async {
+      final (repo, seen) = await _repo((_) async => _json({'ref': 'CEET-1'}));
+
+      await repo.payInvoice('42');
+
+      // With no method the request must not send a JSON body — the server
+      // treats a missing body as "Solde easyExchange" and that's the exact
+      // wire-compatible path we relied on before multi-method support.
+      expect(seen.single.body, isEmpty);
+    });
+
+    test('pay-invoice forwards the chosen external method as {method}', () async {
+      final (repo, seen) = await _repo((_) async => _json({'ref': 'CEET-2'}));
+
+      await repo.payInvoice('42', method: 'Flooz Moov');
+
+      expect(jsonDecode(seen.single.body), {'method': 'Flooz Moov'});
+    });
+
+    test('create-invoice sends the required fields plus an optional label', () async {
+      final (repo, seen) = await _repo((_) async => _json({
+            'id': 9,
+            'provider': 'CEET',
+            'category': 'Électricité',
+            'label': 'Facture CEET — mars',
+            'amount': '12500.00',
+            'due_date': '2026-03-31',
+            'status': 'due',
+            'ref': 'CEET-9',
+            'color_key': 'amber',
+          }));
+
+      final invoice = await repo.createInvoice(
+        provider: 'CEET',
+        category: 'Électricité',
+        label: 'Facture CEET — mars',
+        amount: 12500,
+        dueDate: '2026-03-31',
+      );
+
+      final body = jsonDecode(seen.single.body) as Map<String, dynamic>;
+      expect(body, {
+        'provider': 'CEET',
+        'category': 'Électricité',
+        'label': 'Facture CEET — mars',
+        'amount': '12500',
+        'due_date': '2026-03-31',
+      });
+      expect(invoice.status, InvoiceStatus.due);
+    });
+
+    test('create-invoice drops the label when it is omitted', () async {
+      final (repo, seen) = await _repo((_) async => _json({
+            'id': 10,
+            'provider': 'CEET',
+            'category': 'Électricité',
+            'label': 'Facture CEET — Électricité',
+            'amount': '5000.00',
+            'due_date': '2026-04-01',
+            'status': 'due',
+            'ref': 'CEET-10',
+            'color_key': 'amber',
+          }));
+
+      await repo.createInvoice(
+        provider: 'CEET',
+        category: 'Électricité',
+        amount: 5000,
+        dueDate: '2026-04-01',
+      );
+
+      final body = jsonDecode(seen.single.body) as Map<String, dynamic>;
+      expect(body.containsKey('label'), isFalse);
+    });
+  });
+
+  group('business surface', () {
+    test('create-api-key returns the plaintext value from the reveal payload', () async {
+      final (repo, _) = await _repo((_) async => _json({
+            'id': 7,
+            'label': 'Boutique en ligne',
+            'value': 'abcd1234ef5678gh90ijklmnopqrstuv',
+            'created_at': '2026-09-01T12:00:00Z',
+          }));
+
+      final created = await repo.createApiKey(label: 'Boutique en ligne');
+
+      expect(created.label, 'Boutique en ligne');
+      expect(created.value, 'abcd1234ef5678gh90ijklmnopqrstuv');
+    });
+
+    test('list-api-keys returns the masked form only', () async {
+      final (repo, _) = await _repo((_) async => _json([
+            {
+              'id': 7,
+              'label': 'Boutique en ligne',
+              'masked': 'ex_live_••••••••••••abcd',
+              'active': true,
+              'created_at': '2026-09-01T12:00:00Z',
+            }
+          ]));
+
+      final key = (await repo.fetchApiKeys()).single;
+
+      expect(key.masked, startsWith('ex_live_'));
+      expect(key.active, isTrue);
+    });
+
+    test('invite-team-member maps back to a TeamMember', () async {
+      final (repo, seen) = await _repo((_) async => _json({
+            'id': 3,
+            'name': 'Ama Sena',
+            'email': 'ama@kapi.tg',
+            'role': 'Comptable',
+            'initials': 'AS',
+            'status': 'invited',
+            'created_at': '2026-09-01T12:00:00Z',
+          }));
+
+      final member = await repo.inviteTeamMember(
+        name: 'Ama Sena',
+        email: 'ama@kapi.tg',
+        role: 'Comptable',
+      );
+
+      expect(jsonDecode(seen.single.body), {
+        'name': 'Ama Sena',
+        'email': 'ama@kapi.tg',
+        'role': 'Comptable',
+      });
+      expect(member.status, TeamMemberStatus.invited);
+      expect(member.initials, 'AS');
     });
   });
 

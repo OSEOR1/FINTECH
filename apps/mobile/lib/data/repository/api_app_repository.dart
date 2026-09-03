@@ -1,9 +1,11 @@
 import '../../core/api/api_client.dart';
+import '../models/api_key.dart';
 import '../models/contact.dart';
 import '../models/invoice.dart';
 import '../models/kyc_level.dart';
 import '../models/operator.dart';
 import '../models/quick_service.dart';
+import '../models/team_member.dart';
 import '../models/transaction.dart';
 import '../models/user_profile.dart';
 import 'app_repository.dart';
@@ -45,6 +47,10 @@ class ApiAppRepository implements AppRepository {
         twoFaEnabled: json['two_fa_enabled'] == true,
         notificationsEnabled: json['notifications_enabled'] == true,
         language: _str(json['language']),
+        // Anything other than "business" (missing, null, "personal", garbage)
+        // falls back to personal — mirrors AccountType.fromWire on the server.
+        accountType: _str(json['account_type']) == 'business' ? AccountType.business : AccountType.personal,
+        companyName: json['company_name'] as String?,
       );
 
   static Contact _contact(Map<String, dynamic> json) => Contact(
@@ -192,9 +198,32 @@ class ApiAppRepository implements AppRepository {
   }
 
   @override
-  Future<ActionResult?> payInvoice(String invoiceId) async {
-    final json = await _client.post('/invoices/$invoiceId/pay/') as Map<String, dynamic>;
+  Future<ActionResult?> payInvoice(String invoiceId, {String? method}) async {
+    // Body is optional server-side; sent only when a method is chosen so the
+    // wallet-balance path stays byte-identical to the pre-multi-method one.
+    final json = await _client.post(
+      '/invoices/$invoiceId/pay/',
+      body: method == null ? null : {'method': method},
+    ) as Map<String, dynamic>;
     return (ref: _str(json['ref']),);
+  }
+
+  @override
+  Future<Invoice> createInvoice({
+    required String provider,
+    required String category,
+    String? label,
+    required num amount,
+    required String dueDate,
+  }) async {
+    final json = await _client.post('/invoices/', body: {
+      'provider': provider,
+      'category': category,
+      if (label != null && label.isNotEmpty) 'label': label,
+      'amount': amount.toString(),
+      'due_date': dueDate,
+    }) as Map<String, dynamic>;
+    return _invoice(json);
   }
 
   /// [operatorId] is unused: the backend addresses plans by their own id.
@@ -242,5 +271,76 @@ class ApiAppRepository implements AppRepository {
       'account_ref': 'Nouveau contact',
     }) as Map<String, dynamic>;
     return _contact(json);
+  }
+
+  // --- API keys (business only in the UI) ----------------------------------
+
+  static ApiKey _apiKey(Map<String, dynamic> json) => ApiKey(
+        id: _str(json['id']),
+        label: _str(json['label']),
+        masked: _str(json['masked']),
+        active: json['active'] == true,
+        createdAt: DateTime.tryParse(_str(json['created_at']))?.toLocal() ?? DateTime.now(),
+      );
+
+  @override
+  Future<List<ApiKey>> fetchApiKeys() async =>
+      _list(await _client.get('/api-keys/')).map(_apiKey).toList();
+
+  @override
+  Future<ApiKeyCreated> createApiKey({required String label}) async {
+    final json = await _client.post('/api-keys/', body: {'label': label}) as Map<String, dynamic>;
+    return ApiKeyCreated(
+      id: _str(json['id']),
+      label: _str(json['label']),
+      // The create response is the one and only time we see the plaintext.
+      value: _str(json['value']),
+      createdAt: DateTime.tryParse(_str(json['created_at']))?.toLocal() ?? DateTime.now(),
+    );
+  }
+
+  @override
+  Future<void> revokeApiKey(String id) async {
+    await _client.delete('/api-keys/$id');
+  }
+
+  // --- Team members --------------------------------------------------------
+
+  static const _teamStatuses = <String, TeamMemberStatus>{
+    'invited': TeamMemberStatus.invited,
+    'active': TeamMemberStatus.active,
+  };
+
+  static TeamMember _member(Map<String, dynamic> json) => TeamMember(
+        id: _str(json['id']),
+        name: _str(json['name']),
+        email: _str(json['email']),
+        role: _str(json['role']),
+        initials: _str(json['initials']),
+        status: _teamStatuses[_str(json['status'])] ?? TeamMemberStatus.invited,
+        createdAt: DateTime.tryParse(_str(json['created_at']))?.toLocal() ?? DateTime.now(),
+      );
+
+  @override
+  Future<List<TeamMember>> fetchTeamMembers() async =>
+      _list(await _client.get('/team/')).map(_member).toList();
+
+  @override
+  Future<TeamMember> inviteTeamMember({
+    required String name,
+    required String email,
+    required String role,
+  }) async {
+    final json = await _client.post('/team/', body: {
+      'name': name,
+      'email': email,
+      'role': role,
+    }) as Map<String, dynamic>;
+    return _member(json);
+  }
+
+  @override
+  Future<void> removeTeamMember(String id) async {
+    await _client.delete('/team/$id');
   }
 }

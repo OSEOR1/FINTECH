@@ -1,11 +1,13 @@
 import 'package:flutter/foundation.dart';
 
 import '../core/api/api_exception.dart';
+import '../data/models/api_key.dart';
 import '../data/models/contact.dart';
 import '../data/models/invoice.dart';
 import '../data/models/kyc_level.dart';
 import '../data/models/operator.dart';
 import '../data/models/quick_service.dart';
+import '../data/models/team_member.dart';
 import '../data/models/transaction.dart';
 import '../data/models/user_profile.dart';
 import '../data/repository/app_repository.dart';
@@ -87,6 +89,8 @@ class AppState extends ChangeNotifier {
     operators = [];
     kycLevels = [];
     quickServices = [];
+    apiKeys = [];
+    teamMembers = [];
     loading = true;
     loadError = null;
     notifyListeners();
@@ -132,13 +136,75 @@ class AppState extends ChangeNotifier {
     return result;
   }
 
-  Future<ActionResult?> payInvoice(String invoiceId) async {
-    final result = await _repository.payInvoice(invoiceId);
+  Future<ActionResult?> payInvoice(String invoiceId, {String? method}) async {
+    final result = await _repository.payInvoice(invoiceId, method: method);
     if (result != null) {
       await _refreshAll();
       notifyListeners();
     }
     return result;
+  }
+
+  Future<Invoice> createInvoice({
+    required String provider,
+    required String category,
+    String? label,
+    required num amount,
+    required String dueDate,
+  }) async {
+    final invoice = await _repository.createInvoice(
+      provider: provider,
+      category: category,
+      label: label,
+      amount: amount,
+      dueDate: dueDate,
+    );
+    await _refreshAll();
+    notifyListeners();
+    return invoice;
+  }
+
+  // --- Business surface (API keys + team). Lazily loaded — most users are
+  // personal accounts, so we don't fetch these in [_refreshAll].
+
+  List<ApiKey> apiKeys = [];
+  List<TeamMember> teamMembers = [];
+
+  Future<void> loadBusinessData() async {
+    if (user?.isBusiness != true) return;
+    final results = await Future.wait([
+      _repository.fetchApiKeys(),
+      _repository.fetchTeamMembers(),
+    ]);
+    apiKeys = results[0] as List<ApiKey>;
+    teamMembers = results[1] as List<TeamMember>;
+    notifyListeners();
+  }
+
+  Future<ApiKeyCreated> createApiKey({required String label}) async {
+    final created = await _repository.createApiKey(label: label);
+    await loadBusinessData();
+    return created;
+  }
+
+  Future<void> revokeApiKey(String id) async {
+    await _repository.revokeApiKey(id);
+    await loadBusinessData();
+  }
+
+  Future<TeamMember> inviteTeamMember({
+    required String name,
+    required String email,
+    required String role,
+  }) async {
+    final member = await _repository.inviteTeamMember(name: name, email: email, role: role);
+    await loadBusinessData();
+    return member;
+  }
+
+  Future<void> removeTeamMember(String id) async {
+    await _repository.removeTeamMember(id);
+    await loadBusinessData();
   }
 
   Future<ActionResult?> buyPlan(String operatorId, String planId) async {

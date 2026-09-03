@@ -19,7 +19,39 @@ d'écran de connexion, utile pour travailler l'UI.
 flutter run -d chrome --dart-define=USE_MOCK_DATA=true
 ```
 
-### Avec le vrai backend
+### Depuis Android Studio (émulateur Android)
+
+Le projet Flutter est déjà importé sous `apps/mobile`. Une fois ouvert :
+
+1. **Prérequis Android Studio** : installer les plugins **Flutter** *et* **Dart**
+   (Settings → Plugins), puis renseigner le chemin du SDK Flutter dans
+   Settings → Languages & Frameworks → Flutter.
+2. **Créer un émulateur** : Tools → Device Manager → *Create device*, choisir
+   un profil (Pixel 6/7 fonctionne bien), démarrer l'AVD.
+3. **Vérifier la configuration de lancement** : dans la barre d'outils, une
+   run configuration `main.dart` est proposée automatiquement — sélectionner
+   l'émulateur comme cible.
+4. **Lancer le backend** : depuis un terminal *à côté* :
+
+   ```bash
+   cd ../backend-spring && ./mvnw spring-boot:run
+   ```
+
+   (Toute machine partage `localhost:8001` avec l'émulateur via `10.0.2.2`.)
+5. **Renseigner l'URL de l'API pour l'émulateur** : dans la run
+   configuration Flutter, ouvrir *Edit configurations…*, et ajouter dans
+   *Additional run args* :
+
+   ```
+   --dart-define=API_BASE_URL=http://10.0.2.2:8001/api
+   ```
+
+   `localhost` désigne l'émulateur lui-même, `10.0.2.2` désigne la machine
+   hôte. Sans ce paramètre l'appli tourne mais aucun appel réseau n'aboutit.
+6. **Cliquer ▶ Run** ou **🐞 Debug**. Le hot reload d'Android Studio (⚡)
+   fonctionne comme d'habitude ; ⚡⚡ fait un hot restart.
+
+### Avec le vrai backend (ligne de commande)
 
 1. Démarrer PostgreSQL et créer la base une seule fois :
 
@@ -41,9 +73,9 @@ flutter run -d chrome --dart-define=USE_MOCK_DATA=true
    flutter run -d chrome --web-port=5173
    ```
 
-> **Le port compte en web.** `app.cors.allowed-origins` n'autorise que
-> `5173` et `5174`. Sur un autre port le navigateur bloque chaque appel.
-> Sur émulateur Android, `localhost` désigne l'émulateur : voir ci-dessous.
+> **CORS.** Le backend accepte désormais toute origine par défaut
+> (`app.cors.allowed-origins=*`) — utile en dev pour Flutter web et
+> l'émulateur Android. Verrouillez `CORS_ALLOWED_ORIGINS` en production.
 
 ## Configuration
 
@@ -106,6 +138,15 @@ API réelle ne change qu'une ligne de `main.dart`.
 - `POST /auth/toggle-security/` n'accepte que les noms de colonnes
   (`pin_enabled`…). `ApiAppRepository` traduit depuis le camelCase de l'UI.
 - Erreurs : `{"detail": "..."}` (métier) ou `{"champ": ["..."]}` (validation).
+- `POST /invoices/{id}/pay/` accepte un `{method}` optionnel. Omettre le
+  corps (ou envoyer `"Solde easyExchange"`) débite le portefeuille comme
+  auparavant ; toute autre valeur est un paiement externe qui laisse le
+  solde intact.
+- `account_type` vaut `"personal"` par défaut ; `"business"` exige
+  `company_name`. Les endpoints `/api/api-keys/` et `/api/team/` existent
+  pour toute session, mais l'UI ne les expose qu'aux comptes entreprise.
+- `POST /api/api-keys/` renvoie la clé en clair **une seule fois** — la
+  réponse `list` renvoie ensuite uniquement la forme masquée.
 
 ## Limites connues
 
@@ -115,4 +156,6 @@ API réelle ne change qu'une ligne de `main.dart`.
 - Le backend ne produit jamais de transaction `transfer_in` : un destinataire
   ne voit donc jamais arriver un virement.
 - Les services rapides du tableau de bord sont une constante client.
-- Application testée sur Flutter web uniquement ; Android/iOS restent à valider.
+- Testé sur Flutter web et via `flutter test` ; iOS reste à valider sur un
+  vrai appareil, mais Android tourne correctement en émulateur (voir la
+  section Android Studio ci-dessus).

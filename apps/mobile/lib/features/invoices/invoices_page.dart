@@ -6,8 +6,10 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/confirm_pin_sheet.dart';
 import '../../core/widgets/icon_tile.dart';
+import '../../core/widgets/payment_method_picker.dart';
 import '../../data/models/invoice.dart';
 import '../../state/app_state.dart';
+import 'create_invoice_sheet.dart';
 
 class InvoicesPage extends StatelessWidget {
   const InvoicesPage({super.key});
@@ -19,7 +21,16 @@ class InvoicesPage extends StatelessWidget {
     final paid = appState.invoices.where((i) => i.status == InvoiceStatus.paid).toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Factures')),
+      appBar: AppBar(
+        title: const Text('Factures'),
+        actions: [
+          IconButton(
+            tooltip: 'Nouvelle facture',
+            icon: const Icon(Icons.add_rounded),
+            onPressed: () => showCreateInvoiceSheet(context),
+          ),
+        ],
+      ),
       backgroundColor: AppColors.slate100,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
@@ -116,15 +127,30 @@ class _DueInvoiceCard extends StatelessWidget {
           ),
           OutlinedButton(
             style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
-            onPressed: () {
+            onPressed: () async {
+              // Two-step confirmation: pick the method, then re-enter the PIN
+              // for the actual debit — matches how the web app now works.
+              final method = await showPaymentMethodPicker(
+                context,
+                amount: invoice.amount,
+                walletBalance: appState.user?.balance ?? 0,
+                title: invoice.label,
+              );
+              if (method == null || !context.mounted) return;
               showConfirmPinSheet(
                 context,
                 title: invoice.label,
-                summaryLabel: 'Montant de la facture',
+                summaryLabel:
+                    method.isWallet ? 'Montant de la facture' : 'À régler via ${method.label}',
                 amount: invoice.amount,
-                confirmLabel: 'Payer la facture',
+                confirmLabel: method.isWallet ? 'Payer la facture' : 'Payer via ${method.label}',
                 onConfirm: () async {
-                  final res = await appState.payInvoice(invoice.id);
+                  // The wallet-balance method is the API's default when no
+                  // "method" body is sent — omit it there for byte-parity.
+                  final res = await appState.payInvoice(
+                    invoice.id,
+                    method: method.isWallet ? null : method.label,
+                  );
                   return res == null ? null : (ref: res.ref);
                 },
               );
