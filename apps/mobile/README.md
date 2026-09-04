@@ -21,35 +21,46 @@ flutter run -d chrome --dart-define=USE_MOCK_DATA=true
 
 ### Depuis Android Studio (émulateur Android)
 
-Le projet Flutter est déjà importé sous `apps/mobile`. Une fois ouvert :
+Le projet Flutter est importé sous `apps/mobile`. Deux **run configurations**
+sont déjà prêtes dans le sélecteur de la barre d'outils :
 
-1. **Prérequis Android Studio** : installer les plugins **Flutter** *et* **Dart**
-   (Settings → Plugins), puis renseigner le chemin du SDK Flutter dans
-   Settings → Languages & Frameworks → Flutter.
-2. **Créer un émulateur** : Tools → Device Manager → *Create device*, choisir
-   un profil (Pixel 6/7 fonctionne bien), démarrer l'AVD.
-3. **Vérifier la configuration de lancement** : dans la barre d'outils, une
-   run configuration `main.dart` est proposée automatiquement — sélectionner
-   l'émulateur comme cible.
-4. **Lancer le backend** : depuis un terminal *à côté* :
+| Configuration | Ce qu'elle fait |
+| --- | --- |
+| **easyExchange (backend local)** | Pointe l'appli sur l'API Spring Boot de la machine hôte (`10.0.2.2:8001`). Démarrer le backend avant. |
+| **easyExchange (données de démo)** | `USE_MOCK_DATA=true` : aucune requête réseau, pas d'écran de connexion. Pratique pour l'UI. |
+
+Marche à suivre :
+
+1. **Prérequis** : plugins **Flutter** *et* **Dart** installés (Settings →
+   Plugins), chemin du SDK Flutter renseigné dans Settings → Languages &
+   Frameworks → Flutter.
+2. **Démarrer l'émulateur** : Tools → Device Manager → ▶ sur l'AVD (ou
+   `flutter emulators --launch <id>` en ligne de commande).
+3. **Démarrer le backend** (seulement pour la config « backend local ») :
 
    ```bash
    cd ../backend-spring && ./mvnw spring-boot:run
    ```
 
-   (Toute machine partage `localhost:8001` avec l'émulateur via `10.0.2.2`.)
-5. **Renseigner l'URL de l'API pour l'émulateur** : dans la run
-   configuration Flutter, ouvrir *Edit configurations…*, et ajouter dans
-   *Additional run args* :
+4. **Choisir la configuration** dans la barre d'outils, sélectionner
+   l'émulateur comme cible, puis **▶ Run** ou **🐞 Debug**. Le hot reload
+   (⚡) et le hot restart (⚡⚡) fonctionnent normalement.
 
-   ```
-   --dart-define=API_BASE_URL=http://10.0.2.2:8001/api
-   ```
+> **Pourquoi `10.0.2.2` et pas `localhost` ?** Dans l'émulateur Android,
+> `localhost` désigne l'émulateur lui-même ; `10.0.2.2` est son alias vers
+> la machine hôte. Sans cela l'appli démarre mais aucun appel API n'aboutit.
 
-   `localhost` désigne l'émulateur lui-même, `10.0.2.2` désigne la machine
-   hôte. Sans ce paramètre l'appli tourne mais aucun appel réseau n'aboutit.
-6. **Cliquer ▶ Run** ou **🐞 Debug**. Le hot reload d'Android Studio (⚡)
-   fonctionne comme d'habitude ; ⚡⚡ fait un hot restart.
+Les fichiers de ces configurations sont dans `.idea/runConfigurations/`.
+`.idea/` étant gitignoré, elles restent locales : à recréer (ou à copier)
+sur un autre poste.
+
+#### Versions Android
+
+Le dossier `android/` a été aligné sur ce que génère Flutter 3.38 :
+Gradle **8.14**, AGP **8.11.1**, Kotlin **2.2.20**, Java **17**. Le
+gabarit d'origine (Gradle 8.3 / AGP 8.1 / Kotlin 1.8) ne compilait plus :
+`flutter_tools` exige le plugin `kotlin-dsl` 4.1.0, livré à partir de
+Gradle 8.9.
 
 ### Avec le vrai backend (ligne de commande)
 
