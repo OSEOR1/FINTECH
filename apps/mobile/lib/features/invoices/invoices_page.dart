@@ -143,7 +143,7 @@ class _DueInvoiceCard extends StatelessWidget {
                 summaryLabel:
                     method.isWallet ? 'Montant de la facture' : 'À régler via ${method.label}',
                 amount: invoice.amount,
-                confirmLabel: method.isWallet ? 'Payer la facture' : 'Payer via ${method.label}',
+                confirmLabel: method.isWallet ? 'Payer la facture' : 'Payer',
                 onConfirm: () async {
                   // The wallet-balance method is the API's default when no
                   // "method" body is sent — omit it there for byte-parity.

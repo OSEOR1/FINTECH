@@ -1,93 +1,35 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../data/models/payment_method.dart';
 import '../format/formatters.dart';
 import '../theme/app_colors.dart';
 
-/// A method the user can pick to pay a bill.
+// Re-exported so callers get the catalogue and the picker from one import.
+export '../../data/models/payment_method.dart'
+    show
+        PaymentCategory,
+        PaymentSelection,
+        paymentCategoryMeta,
+        mobileMoneyOperators,
+        cryptoCurrencies,
+        walletMethodLabel;
+
+/// Opens the payment-method sheet and returns what the user settled on, or
+/// null if they dismissed it.
 ///
-/// The wallet balance is the special first row: it debits the internal
-/// balance and must match [walletMethodLabel] byte-for-byte so the API
-/// recognises it.
-class PaymentMethod {
-  const PaymentMethod({
-    required this.id,
-    required this.label,
-    required this.subtitle,
-    required this.icon,
-    required this.colorKey,
-    this.isWallet = false,
-  });
-
-  final String id;
-  final String label;
-  final String subtitle;
-  final IconData icon;
-  final String colorKey;
-
-  /// Marks the wallet-balance row so the picker can highlight it and warn
-  /// when the balance is too low.
-  final bool isWallet;
-}
-
-/// Server sentinel — mirrors WalletService.WALLET_BALANCE_METHOD.
-const String walletMethodLabel = 'Solde easyExchange';
-
-/// The methods offered on every pay screen. Static list on purpose: the
-/// backend doesn't expose a "methods" endpoint, and the UI catalogue on the
-/// web app is a client-side constant too.
-List<PaymentMethod> defaultPaymentMethods() => const [
-      PaymentMethod(
-        id: 'wallet',
-        label: walletMethodLabel,
-        subtitle: 'Débité directement de votre portefeuille',
-        icon: Icons.account_balance_wallet_outlined,
-        colorKey: 'brand',
-        isWallet: true,
-      ),
-      PaymentMethod(
-        id: 'flooz',
-        label: 'Flooz Moov',
-        subtitle: 'Confirmez avec votre code sur Moov Money',
-        icon: Icons.sim_card_outlined,
-        colorKey: 'amber',
-      ),
-      PaymentMethod(
-        id: 'tmoney',
-        label: 'T-Money',
-        subtitle: 'Confirmez avec votre code sur Togocom',
-        icon: Icons.sim_card_outlined,
-        colorKey: 'sky',
-      ),
-      PaymentMethod(
-        id: 'wave',
-        label: 'Wave',
-        subtitle: 'Application Wave — QR ou notification',
-        icon: Icons.waves_outlined,
-        colorKey: 'emerald',
-      ),
-      PaymentMethod(
-        id: 'card',
-        label: 'Carte bancaire',
-        subtitle: 'Visa ou Mastercard 3DS',
-        icon: Icons.credit_card_outlined,
-        colorKey: 'indigo',
-      ),
-    ];
-
-/// Opens a modal bottom sheet listing the available methods and returns
-/// whichever the user picks, or null if they dismiss the sheet.
-///
-/// [amount] and [walletBalance] are used to disable (and label) the wallet
-/// row when the balance can't cover the bill — the API would refuse anyway
-/// and this reads more clearly than a generic "Solde insuffisant" toast.
-Future<PaymentMethod?> showPaymentMethodPicker(
+/// [categories] lets each caller drop the ones that make no sense for it —
+/// Recharge and Retrait have no balance to draw from, so they omit
+/// [PaymentCategory.wallet]. [walletBalance] is only consulted when the
+/// wallet category is offered, to grey it out when it can't cover [amount].
+Future<PaymentSelection?> showPaymentMethodPicker(
   BuildContext context, {
   required num amount,
-  required num walletBalance,
+  num walletBalance = 0,
   String title = 'Choisir un moyen de paiement',
-  List<PaymentMethod>? methods,
+  List<PaymentCategory> categories = PaymentCategory.values,
 }) {
-  return showModalBottomSheet<PaymentMethod>(
+  return showModalBottomSheet<PaymentSelection>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.white,
@@ -98,141 +40,782 @@ Future<PaymentMethod?> showPaymentMethodPicker(
       title: title,
       amount: amount,
       walletBalance: walletBalance,
-      methods: methods ?? defaultPaymentMethods(),
+      categories: categories,
     ),
   );
 }
 
-class _PaymentMethodSheet extends StatelessWidget {
+class _PaymentMethodSheet extends StatefulWidget {
   const _PaymentMethodSheet({
     required this.title,
     required this.amount,
     required this.walletBalance,
-    required this.methods,
+    required this.categories,
   });
 
   final String title;
   final num amount;
   final num walletBalance;
-  final List<PaymentMethod> methods;
+  final List<PaymentCategory> categories;
+
+  @override
+  State<_PaymentMethodSheet> createState() => _PaymentMethodSheetState();
+}
+
+class _PaymentMethodSheetState extends State<_PaymentMethodSheet> {
+  late PaymentCategory _category = widget.categories.first;
+
+  MobileMoneyOperator? _operator;
+  final _phone = TextEditingController();
+  bool _phoneConfirmed = false;
+
+  final _paypalEmail = TextEditingController();
+  CryptoCurrency _crypto = cryptoCurrencies.first;
+
+  String? _error;
+
+  bool get _walletTooLow =>
+      widget.categories.contains(PaymentCategory.wallet) && widget.walletBalance < widget.amount;
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    _paypalEmail.dispose();
+    super.dispose();
+  }
+
+  /// Mirrors the web's `usePaymentMethod.methodLabel()` exactly — the label
+  /// is what the backend stores and shows in the transaction history, so
+  /// the two clients must produce identical strings.
+  String _methodLabel() {
+    switch (_category) {
+      case PaymentCategory.wallet:
+        return walletMethodLabel;
+      case PaymentCategory.mobileMoney:
+        return '${_operator!.name} (${_phone.text.trim()})';
+      case PaymentCategory.card:
+        return 'Carte bancaire';
+      case PaymentCategory.paypal:
+        return 'PayPal (${_paypalEmail.text.trim()})';
+      case PaymentCategory.crypto:
+        return 'Crypto — ${_crypto.label}';
+    }
+  }
+
+  bool _validate() {
+    if (_category == PaymentCategory.wallet && _walletTooLow) {
+      setState(() => _error = 'Solde insuffisant pour régler ce montant.');
+      return false;
+    }
+    if (_category == PaymentCategory.mobileMoney) {
+      if (_operator == null) {
+        setState(() => _error = 'Choisissez votre opérateur mobile money.');
+        return false;
+      }
+      if (!_phoneConfirmed) {
+        setState(() => _error = 'Confirmez votre numéro de téléphone avant de continuer.');
+        return false;
+      }
+    }
+    if (_category == PaymentCategory.paypal &&
+        !RegExp(r'^\S+@\S+\.\S+$').hasMatch(_paypalEmail.text.trim())) {
+      setState(() => _error = 'Entrez une adresse email PayPal valide.');
+      return false;
+    }
+    setState(() => _error = null);
+    return true;
+  }
+
+  void _confirmPhone() {
+    final digits = _phone.text.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 8) {
+      setState(() => _error = 'Entrez un numéro de téléphone valide.');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _phoneConfirmed = true;
+    });
+  }
+
+  Future<void> _pickOperator() async {
+    final picked = await showModalBottomSheet<MobileMoneyOperator>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => const _OperatorPickerSheet(),
+    );
+    if (picked == null) return;
+    setState(() {
+      _operator = picked;
+      _phone.text = '${picked.dialCode} ';
+      _phoneConfirmed = false;
+      _error = null;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 18,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+    // Cap at 88% so the sheet never fully hides the page behind it, and let
+    // it shrink for the short categories (card has no fields at all).
+    final maxHeight = MediaQuery.of(context).size.height * 0.88;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 8, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(widget.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close, color: AppColors.slate400),
+                  ),
+                ],
               ),
-              IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close, color: AppColors.slate400),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(12)),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text('Montant à régler',
-                    style: TextStyle(color: AppColors.slate500, fontSize: 12.5)),
-                Text(Formatters.cfa(amount),
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-              ],
             ),
-          ),
-          const SizedBox(height: 16),
-          ...methods.map((method) {
-            final disabled = method.isWallet && walletBalance < amount;
-            return _MethodTile(
-              method: method,
-              disabled: disabled,
-              disabledLabel: disabled ? 'Solde insuffisant' : null,
-              onTap: disabled ? null : () => Navigator.of(context).pop(method),
-            );
-          }),
-        ],
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration:
+                        BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(12)),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Flexible(
+                          child: Text('Montant à régler',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: AppColors.slate500, fontSize: 12.5)),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(Formatters.cfa(widget.amount),
+                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const _SectionLabel('Méthode'),
+                  const SizedBox(height: 8),
+                  _CategoryGrid(
+                    categories: widget.categories,
+                    selected: _category,
+                    walletDisabled: _walletTooLow,
+                    onSelect: (c) => setState(() {
+                      _category = c;
+                      _error = null;
+                    }),
+                  ),
+                  const SizedBox(height: 16),
+                  _fieldsForCategory(),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    _ErrorLine(message: _error!),
+                  ],
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              child: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () {
+                    if (!_validate()) return;
+                    Navigator.of(context).pop(
+                      PaymentSelection(category: _category, label: _methodLabel()),
+                    );
+                  },
+                  child: const Text('Continuer'),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
+
+  Widget _fieldsForCategory() {
+    switch (_category) {
+      case PaymentCategory.wallet:
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: _walletTooLow ? AppColors.rose50 : AppColors.slate50,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Text(_walletTooLow ? 'Solde insuffisant' : 'Solde disponible',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: _walletTooLow ? AppColors.rose600 : AppColors.slate500, fontSize: 12.5)),
+              ),
+              const SizedBox(width: 12),
+              Text(Formatters.cfa(widget.walletBalance),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: _walletTooLow ? AppColors.rose600 : AppColors.slate900,
+                  )),
+            ],
+          ),
+        );
+
+      case PaymentCategory.mobileMoney:
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(14)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const _SectionLabel('Opérateur'),
+              const SizedBox(height: 8),
+              InkWell(
+                onTap: _pickOperator,
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.slate200),
+                  ),
+                  child: Row(
+                    children: [
+                      if (_operator != null) ...[
+                        Text(_operator!.flag, style: const TextStyle(fontSize: 18)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(_operator!.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                              Text('${_operator!.country} · ${_operator!.dialCode}',
+                                  style: const TextStyle(color: AppColors.slate400, fontSize: 11.5)),
+                            ],
+                          ),
+                        ),
+                      ] else
+                        const Expanded(
+                          child: Text('Choisir un opérateur…',
+                              style: TextStyle(color: AppColors.slate400, fontSize: 13.5)),
+                        ),
+                      const Icon(Icons.expand_more_rounded, color: AppColors.slate400, size: 20),
+                    ],
+                  ),
+                ),
+              ),
+              if (_operator != null) ...[
+                const SizedBox(height: 14),
+                const _SectionLabel('Numéro de téléphone'),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _phone,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(hintText: '+228 90 00 00 00'),
+                        onChanged: (_) => setState(() {
+                          _phoneConfirmed = false;
+                          _error = null;
+                        }),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // Confirming is a deliberate second step: the number is
+                    // what the operator would actually debit, and there's no
+                    // way to undo a wrong one after the fact.
+                    SizedBox(
+                      height: 48,
+                      child: _phoneConfirmed
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              decoration: BoxDecoration(
+                                color: AppColors.emerald50,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Row(
+                                children: [
+                                  Icon(Icons.check_circle_rounded, color: AppColors.emerald600, size: 18),
+                                  SizedBox(width: 6),
+                                  Text('Confirmé',
+                                      style: TextStyle(
+                                          color: AppColors.emerald600,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12.5)),
+                                ],
+                              ),
+                            )
+                          : OutlinedButton(
+                              onPressed: _confirmPhone,
+                              child: const Text('Confirmer', style: TextStyle(fontSize: 12.5)),
+                            ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        );
+
+      case PaymentCategory.card:
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(14)),
+          child: const Row(
+            children: [
+              Icon(Icons.lock_outline_rounded, size: 16, color: AppColors.slate500),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Vous serez redirigé vers la page sécurisée 3-D Secure de votre banque pour saisir votre carte.',
+                  style: TextStyle(color: AppColors.slate500, fontSize: 12, height: 1.4),
+                ),
+              ),
+            ],
+          ),
+        );
+
+      case PaymentCategory.paypal:
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(14)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const _SectionLabel('Email du compte PayPal'),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _paypalEmail,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(hintText: 'vous@exemple.com'),
+                onChanged: (_) => setState(() => _error = null),
+              ),
+            ],
+          ),
+        );
+
+      case PaymentCategory.crypto:
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(14)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const _SectionLabel('Actif'),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (final c in cryptoCurrencies) ...[
+                    Expanded(child: _CryptoTile(
+                      crypto: c,
+                      selected: _crypto.id == c.id,
+                      onTap: () => setState(() => _crypto = c),
+                    )),
+                    if (c != cryptoCurrencies.last) const SizedBox(width: 8),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 14),
+              _SectionLabel('Adresse de dépôt ${_crypto.label}'),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.slate200),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SelectableText(
+                        _crypto.address,
+                        maxLines: 2,
+                        style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Copier',
+                      icon: const Icon(Icons.copy_rounded, size: 18, color: AppColors.slate500),
+                      onPressed: () async {
+                        // Resolve the messenger before awaiting — the sheet's
+                        // context may be gone by the time the clipboard call
+                        // returns.
+                        final messenger = ScaffoldMessenger.of(context);
+                        await Clipboard.setData(ClipboardData(text: _crypto.address));
+                        messenger.showSnackBar(
+                          const SnackBar(content: Text('Adresse copiée dans le presse-papier.')),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+    }
+  }
 }
 
-class _MethodTile extends StatelessWidget {
-  const _MethodTile({
-    required this.method,
-    required this.disabled,
-    required this.disabledLabel,
-    required this.onTap,
+class _CategoryGrid extends StatelessWidget {
+  const _CategoryGrid({
+    required this.categories,
+    required this.selected,
+    required this.walletDisabled,
+    required this.onSelect,
   });
 
-  final PaymentMethod method;
-  final bool disabled;
-  final String? disabledLabel;
-  final VoidCallback? onTap;
+  final List<PaymentCategory> categories;
+  final PaymentCategory selected;
+  final bool walletDisabled;
+  final ValueChanged<PaymentCategory> onSelect;
 
   @override
   Widget build(BuildContext context) {
-    final (bg, fg) = AppColors.tile(method.colorKey);
-    final subtitle = disabledLabel ?? method.subtitle;
+    return Column(
+      children: [
+        for (var i = 0; i < categories.length; i += 2) ...[
+          // No CrossAxisAlignment.stretch here: this Row sits in a
+          // vertically-unbounded ListView, and stretch would demand an
+          // infinite height. Both tiles cap their text at one line, so they
+          // come out the same height anyway.
+          Row(
+            children: [
+              Expanded(child: _tile(categories[i])),
+              const SizedBox(width: 10),
+              if (i + 1 < categories.length)
+                Expanded(child: _tile(categories[i + 1]))
+              else
+                const Expanded(child: SizedBox.shrink()),
+            ],
+          ),
+          if (i + 2 < categories.length) const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+
+  Widget _tile(PaymentCategory id) {
+    final meta = paymentCategoryMeta[id]!;
+    final isSelected = selected == id;
+    final dimmed = id == PaymentCategory.wallet && walletDisabled;
+    final (bg, fg) = AppColors.tile(meta.colorKey);
+
     return Opacity(
-      opacity: disabled ? 0.55 : 1,
+      opacity: dimmed ? 0.55 : 1,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: onTap,
+          onTap: () => onSelect(id),
           borderRadius: BorderRadius.circular(14),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: isSelected ? AppColors.brand50 : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isSelected ? AppColors.brand400 : AppColors.slate200,
+                width: isSelected ? 1.6 : 1,
+              ),
+            ),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
                   alignment: Alignment.center,
-                  child: Icon(method.icon, color: fg, size: 20),
+                  child: Icon(meta.icon, color: fg, size: 17),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        method.isWallet ? 'Solde easyExchange' : method.label,
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: TextStyle(
-                          color: disabled ? AppColors.rose600 : AppColors.slate500,
-                          fontSize: 12,
-                        ),
-                      ),
+                      Text(meta.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                      const SizedBox(height: 1),
+                      Text(dimmed ? 'Solde insuffisant' : meta.desc,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: dimmed ? AppColors.rose600 : AppColors.slate400, fontSize: 10.5)),
                     ],
                   ),
                 ),
-                if (!disabled)
-                  const Icon(Icons.chevron_right_rounded, color: AppColors.slate400, size: 20),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _CryptoTile extends StatelessWidget {
+  const _CryptoTile({required this.crypto, required this.selected, required this.onTap});
+
+  final CryptoCurrency crypto;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg) = AppColors.tile(crypto.colorKey);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.white.withValues(alpha: 0.6),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? AppColors.brand400 : Colors.transparent,
+              width: selected ? 1.6 : 1,
+            ),
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+                alignment: Alignment.center,
+                child: Text(crypto.symbol,
+                    style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 13)),
+              ),
+              const SizedBox(height: 4),
+              Text(crypto.id,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 10.5, color: AppColors.slate600)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Searchable operator list, grouped by country. 37 entries is too many for
+/// a plain dropdown, and people know their operator by name or by country.
+class _OperatorPickerSheet extends StatefulWidget {
+  const _OperatorPickerSheet();
+
+  @override
+  State<_OperatorPickerSheet> createState() => _OperatorPickerSheetState();
+}
+
+class _OperatorPickerSheetState extends State<_OperatorPickerSheet> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final matches = q.isEmpty
+        ? mobileMoneyOperators
+        : mobileMoneyOperators
+            .where((o) =>
+                o.name.toLowerCase().contains(q) ||
+                o.country.toLowerCase().contains(q) ||
+                o.dialCode.contains(q))
+            .toList();
+
+    // Preserve the source order (already grouped west→north) while
+    // inserting a header each time the country changes.
+    final rows = <Widget>[];
+    String? lastCountry;
+    for (final o in matches) {
+      if (o.country != lastCountry) {
+        rows.add(Padding(
+          padding: EdgeInsets.only(top: lastCountry == null ? 0 : 14, bottom: 6, left: 4),
+          child: Text('${o.flag}  ${o.country}',
+              style: const TextStyle(
+                  fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.slate500)),
+        ));
+        lastCountry = o.country;
+      }
+      rows.add(_OperatorRow(operator: o, onTap: () => Navigator.of(context).pop(o)));
+    }
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 8, 0),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text('Opérateur mobile money',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close, color: AppColors.slate400),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: TextField(
+                controller: _search,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'Rechercher un opérateur ou un pays…',
+                  prefixIcon: Icon(Icons.search_rounded, color: AppColors.slate400, size: 20),
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+            ),
+            Flexible(
+              child: matches.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: Text('Aucun opérateur trouvé.',
+                          style: TextStyle(color: AppColors.slate400, fontSize: 13)),
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                      children: rows,
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OperatorRow extends StatelessWidget {
+  const _OperatorRow({required this.operator, required this.onTap});
+
+  final MobileMoneyOperator operator;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg) = AppColors.tile(operator.colorKey);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
+                alignment: Alignment.center,
+                child: Icon(Icons.smartphone_rounded, color: fg, size: 17),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(operator.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+              ),
+              Text(operator.dialCode,
+                  style: const TextStyle(color: AppColors.slate400, fontSize: 12)),
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_right_rounded, color: AppColors.slate300, size: 18),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Text(
+        text.toUpperCase(),
+        style: const TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: AppColors.slate500,
+          letterSpacing: 0.5,
+        ),
+      ),
+    );
+  }
+}
+
+class _ErrorLine extends StatelessWidget {
+  const _ErrorLine({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.error_outline_rounded, size: 16, color: AppColors.rose600),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(message,
+              style: const TextStyle(
+                  color: AppColors.rose600, fontSize: 12, fontWeight: FontWeight.w600)),
+        ),
+      ],
     );
   }
 }

@@ -5,11 +5,16 @@ import 'package:provider/provider.dart';
 import '../../core/format/formatters.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/confirm_pin_sheet.dart';
+import '../../core/widgets/payment_method_picker.dart';
 import '../../state/app_state.dart';
 
-const _destinations = [
-  ('Mobile Money', 'Flooz, T-Money ou Wave'),
-  ('Compte bancaire', 'Virement vers votre compte'),
+/// Payout rails only. Crypto and card are deliberately absent: you can fund
+/// an account with a card, but a refund to one isn't a withdrawal, and there
+/// is no custody wallet to send crypto out of. Wallet is meaningless here —
+/// the balance is the *source*, not the destination.
+const _withdrawCategories = [
+  PaymentCategory.mobileMoney,
+  PaymentCategory.paypal,
 ];
 const _withdrawalFee = 100;
 
@@ -21,11 +26,25 @@ class WithdrawPage extends StatefulWidget {
 }
 
 class _WithdrawPageState extends State<WithdrawPage> {
-  String _destination = _destinations.first.$1;
+  PaymentSelection? _destination;
   final _amountCtrl = TextEditingController();
   String? _error;
 
   num get _amount => num.tryParse(_amountCtrl.text) ?? 0;
+
+  Future<void> _pickDestination() async {
+    final picked = await showPaymentMethodPicker(
+      context,
+      amount: _amount,
+      title: 'Où envoyer vos fonds ?',
+      categories: _withdrawCategories,
+    );
+    if (picked == null) return;
+    setState(() {
+      _destination = picked;
+      _error = null;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,36 +59,53 @@ class _WithdrawPageState extends State<WithdrawPage> {
         children: [
           const Text('DESTINATION', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.slate500)),
           const SizedBox(height: 10),
-          for (final d in _destinations)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: InkWell(
-                onTap: () => setState(() => _destination = d.$1),
+          InkWell(
+            onTap: _pickDestination,
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: Border.all(color: _destination == null ? AppColors.slate200 : AppColors.brand400),
                 borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: _destination == d.$1 ? AppColors.brand50 : Colors.white,
-                    border: Border.all(color: _destination == d.$1 ? AppColors.brand400 : AppColors.slate200),
-                    borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(color: AppColors.brand50, borderRadius: BorderRadius.circular(11)),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      _destination == null
+                          ? Icons.south_east_rounded
+                          : paymentCategoryMeta[_destination!.category]!.icon,
+                      color: AppColors.brand600,
+                      size: 18,
+                    ),
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(d.$1, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
-                            Text(d.$2, style: const TextStyle(color: AppColors.slate400, fontSize: 12)),
-                          ],
-                        ),
-                      ),
-                      if (_destination == d.$1) const Icon(Icons.check_circle, color: AppColors.brand600, size: 18),
-                    ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _destination == null
+                        ? const Text('Choisir une destination…',
+                            style: TextStyle(color: AppColors.slate400, fontSize: 13.5))
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(paymentCategoryMeta[_destination!.category]!.label,
+                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                              Text(_destination!.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: AppColors.slate400, fontSize: 11.5)),
+                            ],
+                          ),
                   ),
-                ),
+                  const Icon(Icons.chevron_right_rounded, color: AppColors.slate400, size: 20),
+                ],
               ),
             ),
+          ),
           const SizedBox(height: 8),
           const Text('MONTANT (FCFA)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.slate500)),
           const SizedBox(height: 8),
@@ -99,6 +135,10 @@ class _WithdrawPageState extends State<WithdrawPage> {
             icon: const Icon(Icons.file_download_outlined, size: 18),
             label: const Text('Retirer'),
             onPressed: () {
+              if (_destination == null) {
+                setState(() => _error = 'Choisissez une destination.');
+                return;
+              }
               if (_amount == 0) {
                 setState(() => _error = 'Entrez un montant valide.');
                 return;
@@ -107,14 +147,15 @@ class _WithdrawPageState extends State<WithdrawPage> {
                 setState(() => _error = 'Solde insuffisant pour ce retrait.');
                 return;
               }
+              final destination = _destination!.label;
               showConfirmPinSheet(
                 context,
-                title: 'Retrait vers $_destination',
+                title: 'Retrait vers $destination',
                 summaryLabel: 'Montant à retirer',
                 amount: _amount,
                 confirmLabel: 'Confirmer le retrait',
                 onConfirm: () async {
-                  final res = await appState.withdraw(method: _destination, amount: _amount);
+                  final res = await appState.withdraw(method: destination, amount: _amount);
                   _amountCtrl.clear();
                   return (ref: res.ref);
                 },
