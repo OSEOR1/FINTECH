@@ -19,6 +19,18 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.NOT_FOUND, message);
     }
 
+    public static ApiException unauthorized(String message) {
+        return new ApiException(HttpStatus.UNAUTHORIZED, message);
+    }
+
+    /**
+     * The write lost an optimistic-lock race. Distinct from a plain bad
+     * request because the client should retry rather than change anything.
+     */
+    public static ApiException conflict(String message) {
+        return new ApiException(HttpStatus.CONFLICT, message);
+    }
+
     public HttpStatus getStatus() {
         return status;
     }

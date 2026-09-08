@@ -28,14 +28,7 @@ class DashboardPage extends StatelessWidget {
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
-            FadeIn(
-              offsetY: 0,
-              child: HomeBalanceHeader(
-                onNotifications: () => ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Aucune nouvelle notification')),
-                ),
-              ),
-            ),
+            const FadeIn(offsetY: 0, child: HomeBalanceHeader()),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
               child: Column(

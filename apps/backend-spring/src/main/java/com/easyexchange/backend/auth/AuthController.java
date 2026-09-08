@@ -12,14 +12,17 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.easyexchange.backend.account.AccountService;
 import com.easyexchange.backend.common.ApiException;
 import com.easyexchange.backend.security.JwtService;
+import com.easyexchange.backend.security.PinService;
 import com.easyexchange.backend.user.User;
 import com.easyexchange.backend.user.UserService;
 import com.easyexchange.backend.user.dto.AccessTokenResponse;
 import com.easyexchange.backend.user.dto.DeleteAccountRequest;
 import com.easyexchange.backend.user.dto.LoginRequest;
 import com.easyexchange.backend.user.dto.RegisterRequest;
+import com.easyexchange.backend.user.dto.SetPinRequest;
 import com.easyexchange.backend.user.dto.ToggleSecurityRequest;
 import com.easyexchange.backend.user.dto.TokenPairResponse;
 import com.easyexchange.backend.user.dto.TokenRefreshRequest;
@@ -34,10 +37,26 @@ public class AuthController {
 
     private final UserService userService;
     private final JwtService jwtService;
+    private final AccountService accountService;
+    private final PinService pinService;
 
-    public AuthController(UserService userService, JwtService jwtService) {
+    public AuthController(
+            UserService userService,
+            JwtService jwtService,
+            AccountService accountService,
+            PinService pinService) {
         this.userService = userService;
         this.jwtService = jwtService;
+        this.accountService = accountService;
+        this.pinService = pinService;
+    }
+
+    /**
+     * The balance is no longer a column on the user — it is the sum of their
+     * accounts — so every response that carries one has to go through here.
+     */
+    private UserResponse present(User user) {
+        return UserResponse.from(user, accountService.totalBalance(user));
     }
 
     @PostMapping("/register/")
@@ -46,7 +65,7 @@ public class AuthController {
     public RegisterResponse register(@Valid @RequestBody RegisterRequest request) {
         User user = userService.register(request);
         return new RegisterResponse(
-                UserResponse.from(user), jwtService.generateAccessToken(user), jwtService.generateRefreshToken(user));
+                present(user), jwtService.generateAccessToken(user), jwtService.generateRefreshToken(user));
     }
 
     @PostMapping("/token/")
@@ -67,17 +86,17 @@ public class AuthController {
 
     @GetMapping("/me/")
     public UserResponse me(@AuthenticationPrincipal User user) {
-        return UserResponse.from(user);
+        return present(user);
     }
 
     @PatchMapping("/me/")
     public UserResponse updateMe(@AuthenticationPrincipal User user, @RequestBody UpdateProfileRequest request) {
-        return UserResponse.from(userService.updateProfile(user, request));
+        return present(userService.updateProfile(user, request));
     }
 
     @PostMapping("/toggle-security/")
     public UserResponse toggleSecurity(@AuthenticationPrincipal User user, @RequestBody ToggleSecurityRequest request) {
-        return UserResponse.from(userService.toggleSecurity(user, request.key()));
+        return present(userService.toggleSecurity(user, request.key()));
     }
 
     @DeleteMapping("/me/")
@@ -85,6 +104,29 @@ public class AuthController {
     public void deleteMe(@AuthenticationPrincipal User user, @Valid @RequestBody DeleteAccountRequest request) {
         userService.verifyPassword(user, request.password());
         userService.deleteAccount(user);
+    }
+
+    /**
+     * Sets or changes the transaction PIN.
+     *
+     * <p>Guarded by the account password, because the PIN is what authorises
+     * payments — letting a stolen session silently replace it would make it
+     * worthless.
+     */
+    @PostMapping("/pin/")
+    public PinStatusResponse setPin(@AuthenticationPrincipal User user, @Valid @RequestBody SetPinRequest request) {
+        userService.verifyPassword(user, request.password());
+        pinService.setPin(user, request.pin());
+        return new PinStatusResponse(true, user.isPinEnabled());
+    }
+
+    /** Lets the client know whether to prompt for a PIN or to offer to set one. */
+    @GetMapping("/pin/")
+    public PinStatusResponse pinStatus(@AuthenticationPrincipal User user) {
+        return new PinStatusResponse(pinService.hasPin(user), user.isPinEnabled());
+    }
+
+    public record PinStatusResponse(boolean pinSet, boolean pinEnabled) {
     }
 
     public record RegisterResponse(UserResponse user, String access, String refresh) {

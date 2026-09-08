@@ -10,8 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 /// apps/web/src/hooks/usePaymentMethod.ts.
 void main() {
   group('catalogue parity with the web app', () {
-    test('offers the same five categories', () {
-      expect(PaymentCategory.values, hasLength(5));
+    test('offers the web catalogue, plus caisses', () {
+      // Five from the web app, plus `jar` — the one category whose options
+      // are the user's own accounts rather than a fixed list.
+      expect(PaymentCategory.values, hasLength(6));
       expect(
         paymentCategoryMeta.keys.toSet(),
         {
@@ -20,6 +22,7 @@ void main() {
           PaymentCategory.card,
           PaymentCategory.paypal,
           PaymentCategory.crypto,
+          PaymentCategory.jar,
         },
       );
       // Every category needs metadata or the picker would crash on a null.
@@ -73,10 +76,13 @@ void main() {
     // These strings are produced by _PaymentMethodSheet._methodLabel(); the
     // expectations below are transcribed from the web's methodLabel() so a
     // drift on either side fails here.
-    String label(PaymentCategory category, {String? operator, String? phone, String? email, CryptoCurrency? crypto}) {
+    String label(PaymentCategory category,
+        {String? operator, String? phone, String? email, CryptoCurrency? crypto, String? jar}) {
       switch (category) {
         case PaymentCategory.wallet:
           return walletMethodLabel;
+        case PaymentCategory.jar:
+          return jarMethodLabel(jar!);
         case PaymentCategory.mobileMoney:
           return '$operator (${phone!.trim()})';
         case PaymentCategory.card:
@@ -103,6 +109,15 @@ void main() {
       expect(label(PaymentCategory.paypal, email: '  afi@exemple.tg '), 'PayPal (afi@exemple.tg)');
     });
 
+    test('a caisse label carries the prefix the server matches on', () {
+      // WalletService.JAR_METHOD_PREFIX — the server looks the jar up by the
+      // text after this, em dash included, so a hyphen here would silently
+      // turn a jar payment into an "external" one that moves no money.
+      expect(label(PaymentCategory.jar, jar: 'Loyer'), 'Caisse — Loyer');
+      expect(jarMethodPrefix, 'Caisse — ');
+      expect(jarMethodLabel('  Loyer  '), 'Caisse — Loyer');
+    });
+
     test('crypto uses an em dash, not a hyphen', () {
       final btc = cryptoCurrencies.first;
       expect(label(PaymentCategory.crypto, crypto: btc), 'Crypto — Bitcoin');
@@ -115,9 +130,17 @@ void main() {
     test('only the wallet category counts as a wallet payment', () {
       const wallet = PaymentSelection(category: PaymentCategory.wallet, label: walletMethodLabel);
       const external = PaymentSelection(category: PaymentCategory.crypto, label: 'Crypto — Bitcoin');
+      const jar = PaymentSelection(category: PaymentCategory.jar, label: 'Caisse — Loyer', jarId: '7');
 
       expect(wallet.isWallet, isTrue);
       expect(external.isWallet, isFalse);
+      expect(jar.isWallet, isFalse);
+
+      // Both wallet and jar spend easyExchange money, so both need a PIN;
+      // an external method moves none of ours and needs none.
+      expect(wallet.isInternal, isTrue);
+      expect(jar.isInternal, isTrue);
+      expect(external.isInternal, isFalse);
     });
   });
 }

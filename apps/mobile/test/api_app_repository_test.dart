@@ -201,9 +201,14 @@ void main() {
         contact: const Contact(id: '1', name: 'Koffi', phone: '+22891112233', accountRef: 'x', initials: 'K'),
         amount: 15000,
         motif: 'Loyer',
+        pin: '8317',
       );
 
-      expect(jsonDecode(seen.single.body)['amount'], '15000');
+      final body = jsonDecode(seen.single.body) as Map<String, dynamic>;
+      expect(body['amount'], '15000');
+      // The PIN travels with the request and is judged by the server. It
+      // used to be compared against a constant on the device instead.
+      expect(body['pin'], '8317');
       expect(result.total, 15250.00);
     });
 
@@ -233,8 +238,12 @@ void main() {
             'category': 'Électricité',
             'label': 'Facture CEET — mars',
             'amount': '12500.00',
-            'due_date': '2026-03-31',
+            'due_on': '2026-03-31',
             'status': 'due',
+            'direction': 'payable',
+            'recurrence': 'none',
+            'overdue': false,
+            'settled_externally': false,
             'ref': 'CEET-9',
             'color_key': 'amber',
           }));
@@ -244,7 +253,7 @@ void main() {
         category: 'Électricité',
         label: 'Facture CEET — mars',
         amount: 12500,
-        dueDate: '2026-03-31',
+        dueOn: DateTime(2026, 3, 31),
       );
 
       final body = jsonDecode(seen.single.body) as Map<String, dynamic>;
@@ -253,7 +262,10 @@ void main() {
         'category': 'Électricité',
         'label': 'Facture CEET — mars',
         'amount': '12500',
+        // Zero-padded ISO: "2026-3-31" would be rejected by LocalDate.parse.
         'due_date': '2026-03-31',
+        'direction': 'payable',
+        'recurrence': 'none',
       });
       expect(invoice.status, InvoiceStatus.due);
     });
@@ -265,8 +277,12 @@ void main() {
             'category': 'Électricité',
             'label': 'Facture CEET — Électricité',
             'amount': '5000.00',
-            'due_date': '2026-04-01',
+            'due_on': '2026-04-01',
             'status': 'due',
+            'direction': 'payable',
+            'recurrence': 'none',
+            'overdue': false,
+            'settled_externally': false,
             'ref': 'CEET-10',
             'color_key': 'amber',
           }));
@@ -275,7 +291,7 @@ void main() {
         provider: 'CEET',
         category: 'Électricité',
         amount: 5000,
-        dueDate: '2026-04-01',
+        dueOn: DateTime(2026, 4, 1),
       );
 
       final body = jsonDecode(seen.single.body) as Map<String, dynamic>;
@@ -347,7 +363,7 @@ void main() {
       final (repo, _) = await _repo((_) async => _json({'detail': 'Solde insuffisant.'}, status: 400));
 
       expect(
-        () => repo.recharge(method: 'Flooz', amount: 100),
+        () => repo.recharge(method: 'Flooz', amount: 100, pin: '8317'),
         throwsA(isA<ApiException>().having((e) => e.message, 'message', 'Solde insuffisant.')),
       );
     });

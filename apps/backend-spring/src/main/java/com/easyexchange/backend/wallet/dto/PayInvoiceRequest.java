@@ -1,7 +1,12 @@
 package com.easyexchange.backend.wallet.dto;
 
-/** {@code method} is optional: omit it (or send "Solde easyExchange") to pay
- * from the wallet balance as before; any other value pays directly via that
- * external method instead, without touching the balance. */
-public record PayInvoiceRequest(String method) {
+/**
+ * @param method Optional. Omit it (or send "Solde easyExchange") to pay from
+ *               the account balance. "Caisse — &lt;nom&gt;" pays out of that
+ *               jar. Anything else names an external method, in which case
+ *               no money moves through easyExchange and the invoice is
+ *               recorded as settled elsewhere.
+ * @param pin    the transaction PIN, required whenever a balance is debited.
+ */
+public record PayInvoiceRequest(String method, String pin) {
 }

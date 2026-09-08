@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/models/account.dart';
 import '../../data/models/payment_method.dart';
 import '../format/formatters.dart';
 import '../theme/app_colors.dart';
@@ -13,22 +14,31 @@ export '../../data/models/payment_method.dart'
         paymentCategoryMeta,
         mobileMoneyOperators,
         cryptoCurrencies,
-        walletMethodLabel;
+        walletMethodLabel,
+        jarMethodLabel;
 
 /// Opens the payment-method sheet and returns what the user settled on, or
 /// null if they dismissed it.
 ///
 /// [categories] lets each caller drop the ones that make no sense for it —
-/// Recharge and Retrait have no balance to draw from, so they omit
+/// Recharge and Retrait draw on an outside source, so they omit
 /// [PaymentCategory.wallet]. [walletBalance] is only consulted when the
 /// wallet category is offered, to grey it out when it can't cover [amount].
+///
+/// [jars] are the user's caisses. The jar category is dropped automatically
+/// when the list is empty, so a caller can always offer it without first
+/// checking whether this particular user has any.
 Future<PaymentSelection?> showPaymentMethodPicker(
   BuildContext context, {
   required num amount,
   num walletBalance = 0,
   String title = 'Choisir un moyen de paiement',
   List<PaymentCategory> categories = PaymentCategory.values,
+  List<Account> jars = const [],
 }) {
+  final available = categories
+      .where((c) => c != PaymentCategory.jar || jars.isNotEmpty)
+      .toList();
   return showModalBottomSheet<PaymentSelection>(
     context: context,
     isScrollControlled: true,
@@ -40,7 +50,8 @@ Future<PaymentSelection?> showPaymentMethodPicker(
       title: title,
       amount: amount,
       walletBalance: walletBalance,
-      categories: categories,
+      categories: available,
+      jars: jars,
     ),
   );
 }
@@ -51,12 +62,14 @@ class _PaymentMethodSheet extends StatefulWidget {
     required this.amount,
     required this.walletBalance,
     required this.categories,
+    required this.jars,
   });
 
   final String title;
   final num amount;
   final num walletBalance;
   final List<PaymentCategory> categories;
+  final List<Account> jars;
 
   @override
   State<_PaymentMethodSheet> createState() => _PaymentMethodSheetState();
@@ -72,10 +85,26 @@ class _PaymentMethodSheetState extends State<_PaymentMethodSheet> {
   final _paypalEmail = TextEditingController();
   CryptoCurrency _crypto = cryptoCurrencies.first;
 
+  /// Defaults to the jar most able to cover the amount, so the common case
+  /// needs no second tap.
+  late Account? _jar = _bestJar();
+
   String? _error;
+
+  Account? _bestJar() {
+    if (widget.jars.isEmpty) return null;
+    final affordable = widget.jars.where((j) => j.balance >= widget.amount).toList();
+    if (affordable.isEmpty) return widget.jars.first;
+    // Spend from the tightest jar that still covers it, leaving the fuller
+    // ones intact — the same instinct as reaching for the smallest note.
+    affordable.sort((a, b) => a.balance.compareTo(b.balance));
+    return affordable.first;
+  }
 
   bool get _walletTooLow =>
       widget.categories.contains(PaymentCategory.wallet) && widget.walletBalance < widget.amount;
+
+  bool get _jarTooLow => _jar != null && _jar!.balance < widget.amount;
 
   @override
   void dispose() {
@@ -91,6 +120,8 @@ class _PaymentMethodSheetState extends State<_PaymentMethodSheet> {
     switch (_category) {
       case PaymentCategory.wallet:
         return walletMethodLabel;
+      case PaymentCategory.jar:
+        return jarMethodLabel(_jar!.label);
       case PaymentCategory.mobileMoney:
         return '${_operator!.name} (${_phone.text.trim()})';
       case PaymentCategory.card:
@@ -106,6 +137,16 @@ class _PaymentMethodSheetState extends State<_PaymentMethodSheet> {
     if (_category == PaymentCategory.wallet && _walletTooLow) {
       setState(() => _error = 'Solde insuffisant pour régler ce montant.');
       return false;
+    }
+    if (_category == PaymentCategory.jar) {
+      if (_jar == null) {
+        setState(() => _error = 'Choisissez une caisse.');
+        return false;
+      }
+      if (_jarTooLow) {
+        setState(() => _error = 'La caisse « ${_jar!.label} » ne couvre pas ce montant.');
+        return false;
+      }
     }
     if (_category == PaymentCategory.mobileMoney) {
       if (_operator == null) {
@@ -241,7 +282,11 @@ class _PaymentMethodSheetState extends State<_PaymentMethodSheet> {
                   onPressed: () {
                     if (!_validate()) return;
                     Navigator.of(context).pop(
-                      PaymentSelection(category: _category, label: _methodLabel()),
+                      PaymentSelection(
+                        category: _category,
+                        label: _methodLabel(),
+                        jarId: _category == PaymentCategory.jar ? _jar?.id : null,
+                      ),
                     );
                   },
                   child: const Text('Continuer'),
@@ -282,6 +327,17 @@ class _PaymentMethodSheetState extends State<_PaymentMethodSheet> {
                   )),
             ],
           ),
+        );
+
+      case PaymentCategory.jar:
+        return _JarChooser(
+          jars: widget.jars,
+          selected: _jar,
+          amount: widget.amount,
+          onSelect: (j) => setState(() {
+            _jar = j;
+            _error = null;
+          }),
         );
 
       case PaymentCategory.mobileMoney:
@@ -816,6 +872,118 @@ class _ErrorLine extends StatelessWidget {
                   color: AppColors.rose600, fontSize: 12, fontWeight: FontWeight.w600)),
         ),
       ],
+    );
+  }
+}
+
+
+/// Lists the user's caisses as fundable sources, each with its own balance
+/// and its own "can this cover the amount?" check — the same question the
+/// wallet tile answers, asked once per envelope.
+class _JarChooser extends StatelessWidget {
+  const _JarChooser({
+    required this.jars,
+    required this.selected,
+    required this.amount,
+    required this.onSelect,
+  });
+
+  final List<Account> jars;
+  final Account? selected;
+  final num amount;
+  final ValueChanged<Account> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final jar in jars) ...[
+          _JarTile(
+            jar: jar,
+            selected: jar.id == selected?.id,
+            covers: jar.balance >= amount,
+            onTap: () => onSelect(jar),
+          ),
+          if (jar != jars.last) const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
+}
+
+class _JarTile extends StatelessWidget {
+  const _JarTile({
+    required this.jar,
+    required this.selected,
+    required this.covers,
+    required this.onTap,
+  });
+
+  final Account jar;
+  final bool selected;
+  final bool covers;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final border = selected
+        ? (covers ? AppColors.brand400 : AppColors.rose500)
+        : AppColors.slate200;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.brand50 : Colors.white,
+          border: Border.all(color: border, width: selected ? 1.4 : 1),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: AppColors.emerald50,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.savings_outlined, size: 17, color: AppColors.emerald600),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    jar.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                  ),
+                  Text(
+                    covers ? Formatters.cfa(jar.balance) : 'Solde insuffisant',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: covers ? FontWeight.w500 : FontWeight.w700,
+                      color: covers ? AppColors.slate500 : AppColors.rose600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(
+              selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+              size: 18,
+              color: selected ? AppColors.brand600 : AppColors.slate300,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

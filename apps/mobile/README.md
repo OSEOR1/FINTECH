@@ -149,24 +149,85 @@ API réelle ne change qu'une ligne de `main.dart`.
 - `POST /auth/toggle-security/` n'accepte que les noms de colonnes
   (`pin_enabled`…). `ApiAppRepository` traduit depuis le camelCase de l'UI.
 - Erreurs : `{"detail": "..."}` (métier) ou `{"champ": ["..."]}` (validation).
-- `POST /invoices/{id}/pay/` accepte un `{method}` optionnel. Omettre le
-  corps (ou envoyer `"Solde easyExchange"`) débite le portefeuille comme
-  auparavant ; toute autre valeur est un paiement externe qui laisse le
-  solde intact.
+- `POST /invoices/{id}/pay/` accepte un `{method, pin}` optionnel :
+  - corps omis ou `"Solde easyExchange"` → débite le compte actif (PIN requis) ;
+  - `"Caisse — <nom>"` → débite cette caisse (PIN requis) ;
+  - toute autre valeur → la facture est marquée réglée **hors easyExchange**,
+    aucun argent ne bouge, et la ligne de journal est écrite à **0** (pas de
+    PIN, puisqu'il n'y a rien à autoriser).
+- `due_on` est une vraie date ISO (`AAAA-MM-JJ`). L'ancienne clé `due_date`
+  reste servie en lecture pour compatibilité, mais c'est `due_on` qui fait foi.
+- Toute opération qui déplace de l'argent exige un `pin` dans le corps. Il est
+  haché en base et vérifié côté serveur, avec verrouillage après 5 essais.
+- `X-Account-Id` choisit le compte visé. En son absence le serveur retombe sur
+  le compte principal, ce qui garde les anciens clients fonctionnels.
+- `GET /api/config/` sert les frais et les plafonds. Le client ne doit **jamais**
+  en garder une copie en dur.
 - `account_type` vaut `"personal"` par défaut ; `"business"` exige
   `company_name`. Les endpoints `/api/api-keys/` et `/api/team/` existent
   pour toute session, mais l'UI ne les expose qu'aux comptes entreprise.
 - `POST /api/api-keys/` renvoie la clé en clair **une seule fois** — la
   réponse `list` renvoie ensuite uniquement la forme masquée.
 
+## Comptes, sous-comptes et caisses
+
+Le solde n'est plus une colonne sur `users` : il vit sur une entité `Account`,
+dont le `kind` distingue trois usages.
+
+| `kind` | Numéro de compte | Peut recevoir de l'extérieur | Usage |
+| --- | --- | --- | --- |
+| `main` | oui | oui | Le compte créé avec l'utilisateur. Un seul, jamais clôturable. |
+| `sub` | oui | oui | Un second registre, avec son propre historique. |
+| `jar` | **non** | **non** | Une enveloppe *à l'intérieur* de l'argent du compte. |
+
+Le test qui sépare les deux dernières lignes : *est-ce que quelque chose hors
+d'easyExchange peut y envoyer de l'argent ?* Oui → sous-compte. Non → caisse.
+
+Conséquences structurantes :
+
+- Un transfert entre deux comptes du même utilisateur (`POST /accounts/move/`)
+  écrit **deux** lignes `MOVE`, masquées par défaut dans l'historique : c'est le
+  même argent qui change de poche, ni revenu ni dépense.
+- Clôturer un compte reverse d'abord son solde sur le principal. Aucun chemin
+  ne doit laisser de l'argent sur une ligne devenue inaccessible.
+- Les plafonds KYC sont **par utilisateur**, jamais par compte — sinon ouvrir
+  des sous-comptes multiplierait le plafond journalier.
+- Invariant à préserver : `somme(comptes) == somme(transactions)`. Le test e2e
+  « the ledger reconciles with the balance » le vérifie.
+
+> **Nommage.** « caisse » désigne déjà la caisse enregistreuse d'un commerçant
+> dans l'écran Clés d'API (« Caisse boutique Lomé »). Si le mot doit servir
+> officiellement aux enveloppes, il faudra trancher — *cagnotte* ou *enveloppe*
+> évitent la collision.
+
 ## Limites connues
 
-- Le code PIN (`1234`) et l'OTP (`123456`) sont **codés en dur côté client** :
-  le backend ne vérifie aucun secret, `pin_enabled` n'est qu'un booléen.
-- Le KYC est purement informatif — aucun envoi de justificatif côté API.
-- Le backend ne produit jamais de transaction `transfer_in` : un destinataire
-  ne voit donc jamais arriver un virement.
+- Pas d'intégration facturier : l'utilisateur saisit lui-même ses factures.
+- Pas de PSP : une facture réglée par carte est enregistrée comme *réglée hors
+  easyExchange* (ligne à 0), pas comme un débit. C'est volontaire — écrire un
+  débit qui n'a pas eu lieu désalignait le journal et le solde.
+- Le KYC reste informatif : aucun envoi de justificatif côté API, et aucun
+  endpoint pour monter de niveau. L'écran le dit désormais au lieu d'afficher
+  un bouton sans effet.
+- Le verrouillage du PIN après 5 essais est en mémoire : il se réinitialise au
+  redémarrage du backend. À déplacer vers Redis le jour où il y a plus d'une
+  instance.
+- Les factures `receivable` se saisissent et se suivent, mais il n'y a pas
+  encore de lien de paiement public à envoyer au client.
 - Les services rapides du tableau de bord sont une constante client.
+- Les notifications sont dérivées des données locales (factures en retard,
+  échéances proches, mouvements du jour) — il n'y a pas de service push.
 - Testé sur Flutter web et via `flutter test` ; iOS reste à valider sur un
   vrai appareil, mais Android tourne correctement en émulateur (voir la
   section Android Studio ci-dessus).
+
+## Piège d'environnement : `SPRING_DATASOURCE_URL`
+
+Cette machine a un `SPRING_DATASOURCE_URL` global qui pointe vers la base d'un
+autre projet. Les variables d'environnement **priment** sur
+`application.properties`, donc un `./mvnw spring-boot:run` nu se connecte à la
+mauvaise base et Hibernate y crée ses tables. Toujours forcer l'URL :
+
+```bash
+SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:5432/easyexchange" ./mvnw spring-boot:run
+```

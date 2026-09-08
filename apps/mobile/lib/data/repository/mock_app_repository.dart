@@ -1,4 +1,6 @@
+import '../../core/format/formatters.dart';
 import '../mock/mock_data.dart';
+import '../models/account.dart';
 import '../models/api_key.dart';
 import '../models/contact.dart';
 import '../models/invoice.dart';
@@ -8,34 +10,138 @@ import '../models/quick_service.dart';
 import '../models/team_member.dart';
 import '../models/transaction.dart';
 import '../models/user_profile.dart';
+import '../models/wallet_config.dart';
 import 'app_repository.dart';
-import '../../core/format/formatters.dart';
 
-/// In-memory stand-in for the future backend. Mirrors the mutation logic of
-/// apps/web/src/store/useAppStore.ts one-for-one so both clients behave the
-/// same way against demo data.
+/// In-memory stand-in for the backend, used when `USE_MOCK_DATA=true`.
+///
+/// It mirrors the server's *rules*, not just its shapes — fees land in the
+/// ledger, external invoice payments move no money, moves between accounts
+/// come in pairs. A mock that is more forgiving than production is a mock
+/// that hides bugs until the demo.
 class MockAppRepository implements AppRepository {
+  MockAppRepository() {
+    _accounts.add(Account(
+      id: _main,
+      kind: AccountKind.main,
+      label: 'Compte principal',
+      accountNumber: _user.accountNumber,
+      balance: _user.balance,
+      targetAmount: null,
+      colorKey: 'brand',
+      iconKey: 'wallet',
+      archived: false,
+    ));
+  }
+
+  static const _main = 'acc-main';
+
   UserProfile _user = MockData.initialUser();
+  final List<Account> _accounts = [];
   final List<Contact> _contacts = MockData.initialContacts();
   final List<AppTransaction> _transactions = MockData.initialTransactions();
   final List<Invoice> _invoices = MockData.initialInvoices();
   final List<ApiKey> _apiKeys = [];
   final List<TeamMember> _team = [];
 
-  /// The sentinel the backend uses to mean "pay from the wallet balance".
+  String? _pin;
+
+  /// The sentinel the backend uses to mean "pay from the balance".
   /// Keeping it in one place mirrors WalletService.WALLET_BALANCE_METHOD.
   static const _walletBalanceMethod = 'Solde easyExchange';
+  static const _jarMethodPrefix = 'Caisse — ';
+
+  // --- Helpers -------------------------------------------------------------
+
+  String _newId() => DateTime.now().microsecondsSinceEpoch.toString();
+
+  Account _account(String id) => _accounts.firstWhere((a) => a.id == id);
+
+  int _indexOf(String id) => _accounts.indexWhere((a) => a.id == id);
+
+  void _adjust(String accountId, num delta) {
+    final i = _indexOf(accountId);
+    if (i == -1) return;
+    _accounts[i] = _accounts[i].copyWith(balance: _accounts[i].balance + delta);
+    _syncUserBalance();
+  }
+
+  /// The profile's balance is the sum of the pockets, exactly as the server
+  /// computes it — never an independent number that can drift.
+  void _syncUserBalance() {
+    _user = _user.copyWith(balance: _accounts.fold<num>(0, (sum, a) => sum + a.balance));
+  }
+
+  void _record({
+    required String accountId,
+    required TransactionKind kind,
+    required String label,
+    String meta = '',
+    required num amount,
+    required TransactionStatus status,
+    required String ref,
+    String? counterAccountId,
+  }) {
+    _transactions.insert(
+      0,
+      AppTransaction(
+        id: _newId(),
+        accountId: accountId,
+        counterAccountId: counterAccountId,
+        kind: kind,
+        label: label,
+        meta: meta,
+        amount: amount,
+        status: status,
+        ref: ref,
+        timestamp: DateTime.now(),
+      ),
+    );
+  }
+
+  /// Fees are their own ledger row here too, so the mock's history sums to
+  /// the mock's balance — the invariant the real backend now holds.
+  void _chargeFee(String accountId, num fee, String label, String parentRef) {
+    if (fee <= 0) return;
+    _adjust(accountId, -fee);
+    _record(
+      accountId: accountId,
+      kind: TransactionKind.fee,
+      label: label,
+      meta: 'Réf. $parentRef',
+      amount: -fee,
+      status: TransactionStatus.valide,
+      ref: '$parentRef-FEE',
+    );
+  }
+
+  // --- Reads ---------------------------------------------------------------
 
   @override
   Future<UserProfile> fetchUser() async => _user;
+
+  @override
+  Future<List<Account>> fetchAccounts() async =>
+      List.unmodifiable(_accounts.where((a) => !a.archived));
+
+  @override
+  Future<WalletConfig> fetchConfig() async => WalletConfig.fallback;
+
+  @override
+  Future<bool> hasPin() async => _pin != null;
+
+  @override
+  Future<void> setPin({required String password, required String pin}) async => _pin = pin;
 
   @override
   Future<List<Contact>> fetchContacts() async => List.unmodifiable(_contacts);
 
   @override
   Future<List<AppTransaction>> fetchTransactions() async {
-    final sorted = [..._transactions]..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-    return List.unmodifiable(sorted);
+    // Internal moves are hidden by default, like the API's default scope.
+    final visible = _transactions.where((t) => t.kind != TransactionKind.move).toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return List.unmodifiable(visible);
   }
 
   @override
@@ -50,102 +156,245 @@ class MockAppRepository implements AppRepository {
   @override
   Future<List<QuickService>> fetchQuickServices() async => MockData.quickServices();
 
+  // --- Accounts and jars ---------------------------------------------------
+
   @override
-  Future<TransferResult> sendMoney({required Contact contact, required num amount, String? motif}) async {
-    final total = amount + MockData.transferFee;
-    final ref = Formatters.genRef('TRF');
-    _user = _user.copyWith(balance: _user.balance - total);
-    _transactions.insert(
-      0,
-      AppTransaction(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
-        kind: TransactionKind.transferOut,
-        label: 'Transfert vers ${contact.name}',
-        meta: (motif != null && motif.isNotEmpty) ? motif : "À l'instant",
-        amount: -amount,
-        status: TransactionStatus.valide,
-        ref: ref,
-        timestamp: DateTime.now(),
-      ),
+  Future<Account> createAccount({
+    required AccountKind kind,
+    required String label,
+    num? targetAmount,
+    String? colorKey,
+    String? iconKey,
+  }) async {
+    final account = Account(
+      id: _newId(),
+      kind: kind,
+      label: label,
+      // A jar has no number: nothing outside the app can pay into one.
+      accountNumber: kind.isAddressable ? 'EX-2026-${_newId().substring(10)}' : null,
+      balance: 0,
+      targetAmount: targetAmount,
+      colorKey: colorKey ?? (kind == AccountKind.jar ? 'emerald' : 'indigo'),
+      iconKey: iconKey ?? (kind == AccountKind.jar ? 'savings' : 'wallet'),
+      archived: false,
     );
+    _accounts.add(account);
+    return account;
+  }
+
+  @override
+  Future<Account> updateAccount(String id, {String? label, num? targetAmount}) async {
+    final i = _indexOf(id);
+    _accounts[i] = _accounts[i].copyWith(label: label, targetAmount: targetAmount);
+    return _accounts[i];
+  }
+
+  @override
+  Future<List<Account>> closeAccount(String id) async {
+    final i = _indexOf(id);
+    if (i == -1) return fetchAccounts();
+    final closing = _accounts[i];
+    // Sweep first: closing must never strand money.
+    if (closing.balance > 0) {
+      await moveBetweenAccounts(fromAccountId: id, toAccountId: _main, amount: closing.balance);
+    }
+    final j = _indexOf(id);
+    _accounts[j] = Account(
+      id: closing.id,
+      kind: closing.kind,
+      label: closing.label,
+      accountNumber: closing.accountNumber,
+      balance: 0,
+      targetAmount: closing.targetAmount,
+      colorKey: closing.colorKey,
+      iconKey: closing.iconKey,
+      archived: true,
+    );
+    return fetchAccounts();
+  }
+
+  @override
+  Future<List<Account>> moveBetweenAccounts({
+    required String fromAccountId,
+    required String toAccountId,
+    required num amount,
+  }) async {
+    final ref = Formatters.genRef('MOV');
+    final from = _account(fromAccountId);
+    final to = _account(toAccountId);
+    _adjust(fromAccountId, -amount);
+    _adjust(toAccountId, amount);
+    final label = '${from.label} → ${to.label}';
+    _record(
+      accountId: fromAccountId,
+      counterAccountId: toAccountId,
+      kind: TransactionKind.move,
+      label: label,
+      amount: -amount,
+      status: TransactionStatus.valide,
+      ref: ref,
+    );
+    _record(
+      accountId: toAccountId,
+      counterAccountId: fromAccountId,
+      kind: TransactionKind.move,
+      label: label,
+      amount: amount,
+      status: TransactionStatus.valide,
+      ref: '$ref-IN',
+    );
+    return fetchAccounts();
+  }
+
+  // --- Money ---------------------------------------------------------------
+
+  @override
+  Future<TransferResult> sendMoney({
+    required Contact contact,
+    required num amount,
+    String? motif,
+    required String pin,
+  }) async {
+    const fee = MockData.transferFee;
+    final total = amount + fee;
+    final ref = Formatters.genRef('TRF');
+    _adjust(_main, -amount);
+    _record(
+      accountId: _main,
+      kind: TransactionKind.transferOut,
+      label: 'Transfert vers ${contact.name}',
+      meta: motif ?? '',
+      amount: -amount,
+      status: TransactionStatus.valide,
+      ref: ref,
+    );
+    _chargeFee(_main, fee, 'Frais de transfert', ref);
     return (ref: ref, total: total);
   }
 
   @override
-  Future<RechargeResult> recharge({required String method, required num amount}) async {
-    final ref = Formatters.genRef(method.length >= 3 ? method.substring(0, 3).toUpperCase() : method.toUpperCase());
-    _user = _user.copyWith(balance: _user.balance + amount);
-    _transactions.insert(
-      0,
-      AppTransaction(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
-        kind: TransactionKind.recharge,
-        label: 'Recharge $method',
-        meta: "À l'instant",
-        amount: amount,
-        status: TransactionStatus.valide,
-        ref: ref,
-        timestamp: DateTime.now(),
-      ),
+  Future<RechargeResult> recharge({
+    required String method,
+    required num amount,
+    required String pin,
+  }) async {
+    final ref = Formatters.genRef(
+      method.length >= 3 ? method.substring(0, 3).toUpperCase() : method.toUpperCase(),
+    );
+    _adjust(_main, amount);
+    _record(
+      accountId: _main,
+      kind: TransactionKind.recharge,
+      label: 'Recharge $method',
+      meta: method,
+      amount: amount,
+      status: TransactionStatus.valide,
+      ref: ref,
     );
     return (ref: ref);
   }
 
   @override
-  Future<WithdrawResult> withdraw({required String method, required num amount}) async {
+  Future<WithdrawResult> withdraw({
+    required String method,
+    required num amount,
+    required String pin,
+  }) async {
     const fee = MockData.withdrawalFee;
     final total = amount + fee;
     final ref = Formatters.genRef('WDR');
-    _user = _user.copyWith(balance: _user.balance - total);
-    _transactions.insert(
-      0,
-      AppTransaction(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
-        kind: TransactionKind.withdrawal,
-        label: 'Retrait vers $method',
-        meta: "À l'instant",
-        amount: -amount,
-        status: TransactionStatus.valide,
-        ref: ref,
-        timestamp: DateTime.now(),
-      ),
+    _adjust(_main, -amount);
+    _record(
+      accountId: _main,
+      kind: TransactionKind.withdrawal,
+      label: 'Retrait vers $method',
+      meta: method,
+      amount: -amount,
+      status: TransactionStatus.valide,
+      ref: ref,
     );
+    _chargeFee(_main, fee, 'Frais de retrait', ref);
     return (ref: ref, total: total);
   }
 
   @override
-  Future<ActionResult?> payInvoice(String invoiceId, {String? method}) async {
+  Future<ActionResult?> payInvoice(String invoiceId, {String? method, String? pin}) async {
     final index = _invoices.indexWhere((i) => i.id == invoiceId);
     if (index == -1) return null;
     final invoice = _invoices[index];
     if (invoice.status == InvoiceStatus.paid) return null;
 
-    final paymentMethod = (method == null || method.trim().isEmpty) ? _walletBalanceMethod : method.trim();
-    final fromWallet = paymentMethod.toLowerCase() == _walletBalanceMethod.toLowerCase();
+    final paymentMethod = (method == null || method.trim().isEmpty)
+        ? _walletBalanceMethod
+        : method.trim();
+    final source = _fundingAccountFor(paymentMethod);
 
-    final ref = Formatters.genRef(
-      invoice.provider.length >= 4 ? invoice.provider.substring(0, 4).toUpperCase() : invoice.provider.toUpperCase(),
-    );
-    _invoices[index] = invoice.copyWith(status: InvoiceStatus.paid);
-    if (fromWallet) {
-      // External-method payments leave the balance alone, mirroring WalletService.
-      _user = _user.copyWith(balance: _user.balance - invoice.amount);
-    }
-    _transactions.insert(
-      0,
-      AppTransaction(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
+    final ref = Formatters.genRef(_refPrefix(invoice.provider));
+    if (source != null) {
+      _adjust(source, -invoice.amount);
+      _record(
+        accountId: source,
         kind: TransactionKind.bill,
         label: invoice.label,
-        meta: fromWallet ? "À l'instant" : 'Payé via $paymentMethod',
+        meta: source == _main ? paymentMethod : 'Payé depuis « ${_account(source).label} »',
         amount: -invoice.amount,
         status: TransactionStatus.paye,
         ref: ref,
-        timestamp: DateTime.now(),
-      ),
+      );
+    } else {
+      // Settled outside easyExchange: the bill is paid, but none of our
+      // money moved, so the ledger row is worth zero.
+      _record(
+        accountId: _main,
+        kind: TransactionKind.bill,
+        label: invoice.label,
+        meta: 'Réglée hors easyExchange · $paymentMethod',
+        amount: 0,
+        status: TransactionStatus.paye,
+        ref: ref,
+      );
+    }
+    _invoices[index] = invoice.copyWith(status: InvoiceStatus.paid);
+    return (ref: ref);
+  }
+
+  /// Which balance a method draws on, or null when it is external.
+  String? _fundingAccountFor(String method) {
+    if (method.toLowerCase() == _walletBalanceMethod.toLowerCase()) return _main;
+    if (method.startsWith(_jarMethodPrefix)) {
+      final label = method.substring(_jarMethodPrefix.length).trim();
+      for (final a in _accounts) {
+        if (a.isJar && a.label.toLowerCase() == label.toLowerCase()) return a.id;
+      }
+    }
+    return null;
+  }
+
+  static String _refPrefix(String provider) {
+    final cleaned = provider.trim();
+    if (cleaned.isEmpty) return 'INV';
+    return (cleaned.length >= 4 ? cleaned.substring(0, 4) : cleaned).toUpperCase();
+  }
+
+  @override
+  Future<ActionResult?> buyPlan(String operatorId, String planId, {required String pin}) async {
+    final plan = MockData.findPlan(operatorId, planId);
+    if (plan == null) return null;
+    final ref = Formatters.genRef('CRD');
+    _adjust(_main, -plan.price);
+    _record(
+      accountId: _main,
+      kind: TransactionKind.credit,
+      label: plan.label,
+      meta: plan.detail,
+      amount: -plan.price,
+      status: TransactionStatus.valide,
+      ref: ref,
     );
     return (ref: ref);
   }
+
+  // --- Invoices ------------------------------------------------------------
 
   @override
   Future<Invoice> createInvoice({
@@ -153,22 +402,29 @@ class MockAppRepository implements AppRepository {
     required String category,
     String? label,
     required num amount,
-    required String dueDate,
+    required DateTime dueOn,
+    InvoiceDirection direction = InvoiceDirection.payable,
+    InvoiceRecurrence recurrence = InvoiceRecurrence.none,
   }) async {
-    final resolvedLabel = (label == null || label.trim().isEmpty)
-        ? 'Facture $provider — $category'
-        : label.trim();
+    final resolvedLabel =
+        (label == null || label.trim().isEmpty) ? 'Facture $provider — $category' : label.trim();
+    final today = DateTime.now();
     final invoice = Invoice(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: _newId(),
       provider: provider,
       category: category,
       label: resolvedLabel,
       amount: amount,
-      dueDate: dueDate,
+      dueOn: dueOn,
       status: InvoiceStatus.due,
-      ref: Formatters.genRef(
-        provider.length >= 4 ? provider.substring(0, 4).toUpperCase() : provider.toUpperCase(),
-      ),
+      direction: direction,
+      recurrence: recurrence,
+      overdue: dueOn.isBefore(DateTime(today.year, today.month, today.day)),
+      settledExternally: false,
+      paidAt: null,
+      paidMethod: null,
+      paidRef: null,
+      ref: Formatters.genRef(_refPrefix(provider)),
       colorKey: 'amber',
     );
     _invoices.insert(0, invoice);
@@ -176,26 +432,44 @@ class MockAppRepository implements AppRepository {
   }
 
   @override
-  Future<ActionResult?> buyPlan(String operatorId, String planId) async {
-    final plan = MockData.findPlan(operatorId, planId);
-    if (plan == null) return null;
-    final ref = Formatters.genRef('CRD');
-    _user = _user.copyWith(balance: _user.balance - plan.price);
-    _transactions.insert(
-      0,
-      AppTransaction(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
-        kind: TransactionKind.credit,
-        label: plan.label,
-        meta: "À l'instant",
-        amount: -plan.price,
-        status: TransactionStatus.valide,
-        ref: ref,
-        timestamp: DateTime.now(),
-      ),
+  Future<Invoice> updateInvoice(
+    String id, {
+    String? provider,
+    String? category,
+    String? label,
+    num? amount,
+    DateTime? dueOn,
+    InvoiceRecurrence? recurrence,
+  }) async {
+    final i = _invoices.indexWhere((inv) => inv.id == id);
+    final old = _invoices[i];
+    final today = DateTime.now();
+    final due = dueOn ?? old.dueOn;
+    _invoices[i] = Invoice(
+      id: old.id,
+      provider: provider ?? old.provider,
+      category: category ?? old.category,
+      label: label ?? old.label,
+      amount: amount ?? old.amount,
+      dueOn: due,
+      status: old.status,
+      direction: old.direction,
+      recurrence: recurrence ?? old.recurrence,
+      overdue: due != null && due.isBefore(DateTime(today.year, today.month, today.day)),
+      settledExternally: old.settledExternally,
+      paidAt: old.paidAt,
+      paidMethod: old.paidMethod,
+      paidRef: old.paidRef,
+      ref: old.ref,
+      colorKey: old.colorKey,
     );
-    return (ref: ref);
+    return _invoices[i];
   }
+
+  @override
+  Future<void> deleteInvoice(String id) async => _invoices.removeWhere((i) => i.id == id);
+
+  // --- Profile -------------------------------------------------------------
 
   @override
   Future<UserProfile> toggleSecurity(String key) async {
@@ -214,6 +488,30 @@ class MockAppRepository implements AppRepository {
   Future<UserProfile> updateProfile({String? name, String? email, String? phone, String? language}) async {
     _user = _user.copyWith(name: name, email: email, phone: phone, language: language);
     return _user;
+  }
+
+  @override
+  Future<Contact> addContact({required String name, required String phone}) async {
+    final contact = Contact(
+      id: _newId(),
+      name: name,
+      phone: phone,
+      accountRef: 'Nouveau contact',
+      initials: _initials(name),
+    );
+    _contacts.insert(0, contact);
+    return contact;
+  }
+
+  static String _initials(String name) {
+    final initials = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .take(2)
+        .map((p) => p[0].toUpperCase())
+        .join();
+    return initials.isEmpty ? '?' : initials;
   }
 
   // --- API keys ------------------------------------------------------------
@@ -241,9 +539,7 @@ class MockAppRepository implements AppRepository {
   }
 
   @override
-  Future<void> revokeApiKey(String id) async {
-    _apiKeys.removeWhere((k) => k.id == id);
-  }
+  Future<void> revokeApiKey(String id) async => _apiKeys.removeWhere((k) => k.id == id);
 
   // --- Team ----------------------------------------------------------------
 
@@ -256,19 +552,12 @@ class MockAppRepository implements AppRepository {
     required String email,
     required String role,
   }) async {
-    final initials = name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((p) => p.isNotEmpty)
-        .take(2)
-        .map((p) => p[0].toUpperCase())
-        .join();
     final member = TeamMember(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: _newId(),
       name: name,
       email: email,
       role: role,
-      initials: initials.isEmpty ? '?' : initials,
+      initials: _initials(name),
       status: TeamMemberStatus.invited,
       createdAt: DateTime.now(),
     );
@@ -277,27 +566,5 @@ class MockAppRepository implements AppRepository {
   }
 
   @override
-  Future<void> removeTeamMember(String id) async {
-    _team.removeWhere((m) => m.id == id);
-  }
-
-  @override
-  Future<Contact> addContact({required String name, required String phone}) async {
-    final initials = name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((p) => p.isNotEmpty)
-        .take(2)
-        .map((p) => p[0].toUpperCase())
-        .join();
-    final contact = Contact(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
-      name: name,
-      phone: phone,
-      accountRef: 'Nouveau contact',
-      initials: initials.isEmpty ? '?' : initials,
-    );
-    _contacts.insert(0, contact);
-    return contact;
-  }
+  Future<void> removeTeamMember(String id) async => _team.removeWhere((m) => m.id == id);
 }

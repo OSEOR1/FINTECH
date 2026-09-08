@@ -178,8 +178,8 @@ class _RechargePageState extends State<RechargePage> {
                 summaryLabel: 'Montant à créditer',
                 amount: _amount,
                 confirmLabel: 'Confirmer la recharge',
-                onConfirm: () async {
-                  final res = await appState.recharge(method: method, amount: _amount);
+                onConfirm: (pin) async {
+                  final res = await appState.recharge(method: method, amount: _amount, pin: pin);
                   _amountCtrl.clear();
                   return (ref: res.ref);
                 },

@@ -27,6 +27,10 @@ class _WalletPageState extends State<WalletPage> {
     ('Recharges', TransactionKind.recharge),
     ('Factures', TransactionKind.bill),
     ('Retraits', TransactionKind.withdrawal),
+    // Buying a forfait produces a `credit` row, which used to appear under
+    // "Tout" and match no filter at all.
+    ('Crédit', TransactionKind.credit),
+    ('Frais', TransactionKind.fee),
   ];
 
   @override
@@ -47,7 +51,7 @@ class _WalletPageState extends State<WalletPage> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           children: [
-            HomeBalanceHeader(onNotifications: () {}),
+            const HomeBalanceHeader(),
             const SizedBox(height: 18),
             TextField(
               decoration: const InputDecoration(
@@ -95,7 +99,7 @@ class _WalletPageState extends State<WalletPage> {
                     ),
                   for (final (i, tx) in filtered.indexed) ...[
                     FadeIn.staggered(index: i, child: TransactionTile(tx: tx)),
-                    if (tx != filtered.last) const Divider(),
+                    if (i < filtered.length - 1) const Divider(),
                   ],
                 ],
               ),

@@ -3,6 +3,7 @@ package com.easyexchange.backend.wallet;
 import java.math.BigDecimal;
 import java.time.Instant;
 
+import com.easyexchange.backend.account.Account;
 import com.easyexchange.backend.user.User;
 import com.fasterxml.jackson.annotation.JsonValue;
 
@@ -37,6 +38,24 @@ public class Transaction {
     @JoinColumn(name = "owner_id", nullable = false)
     private User owner;
 
+    /**
+     * Which pocket this row moved. Nullable only so Hibernate's schema
+     * update can add the column to a table that already has rows; the
+     * backfill fills it in and every row written since carries it.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "account_id")
+    private Account account;
+
+    /**
+     * The other side, when there is one — the destination of a jar move, the
+     * account credited by an internal transfer. Null for anything whose
+     * counterparty is outside easyExchange.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "counter_account_id")
+    private Account counterAccount;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private Kind kind;
@@ -44,6 +63,13 @@ public class Transaction {
     @Column(nullable = false)
     private String label;
 
+    /**
+     * Free-text subtitle — a motif, "Payé via Carte bancaire", the operator
+     * used. It must never hold a relative time: this column used to be
+     * written as "À l'instant" at creation, which froze and left every
+     * transaction in history claiming to be a few seconds old. The client
+     * formats {@link #createdAt} instead.
+     */
     @Column(nullable = false)
     private String meta = "";
 
@@ -73,7 +99,15 @@ public class Transaction {
         TRANSFER_IN("transfer_in"),
         BILL("bill"),
         WITHDRAWAL("withdrawal"),
-        CREDIT("credit");
+        CREDIT("credit"),
+        /** The fee charged on a transfer or a withdrawal, as its own row. */
+        FEE("fee"),
+        /**
+         * Money changing pocket between two accounts of the same user.
+         * Neither income nor spending — the wallet history hides these
+         * unless the user asks for them.
+         */
+        MOVE("move");
 
         private final String code;
 

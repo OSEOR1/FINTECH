@@ -32,6 +32,10 @@ Future<void> main() async {
   // --dart-define=USE_MOCK_DATA=true to work on the UI with no backend.
   final appState = AppState(
     AppConfig.useMockData ? MockAppRepository() : ApiAppRepository(apiClient),
+    // Switching account changes which ledger every request addresses. The
+    // client sends it as X-Account-Id; null means "the main one", which is
+    // also what the server assumes when the header is absent.
+    onActiveAccountChanged: (id) => apiClient.activeAccountId = id,
   );
 
   await authState.restore();

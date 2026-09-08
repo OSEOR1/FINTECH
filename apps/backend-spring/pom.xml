@@ -28,6 +28,10 @@
 	</scm>
 	<properties>
 		<java.version>17</java.version>
+		<!-- See the surefire configuration below: this is forced into the
+		     test JVM so an inherited SPRING_DATASOURCE_URL cannot point the
+		     suite at another project's database. -->
+		<testDatasourceUrl>jdbc:postgresql://localhost:5432/easyexchange</testDatasourceUrl>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -101,6 +105,29 @@
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<!--
+						Pins the datasource for the test JVM.
+
+						Spring lets an environment variable override
+						application.properties, so a developer machine with a
+						global SPRING_DATASOURCE_URL set for another project
+						silently redirects the whole test run at that
+						project's database — where ddl-auto=update then
+						creates our tables. Setting it here wins over the
+						inherited environment, so `mvn test` always targets
+						our own database whatever the shell holds.
+
+						Override with -DtestDatasourceUrl=... when needed.
+					-->
+					<environmentVariables>
+						<SPRING_DATASOURCE_URL>${testDatasourceUrl}</SPRING_DATASOURCE_URL>
+					</environmentVariables>
+				</configuration>
 			</plugin>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>

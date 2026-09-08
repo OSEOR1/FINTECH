@@ -16,7 +16,6 @@ const _withdrawCategories = [
   PaymentCategory.mobileMoney,
   PaymentCategory.paypal,
 ];
-const _withdrawalFee = 100;
 
 class WithdrawPage extends StatefulWidget {
   const WithdrawPage({super.key});
@@ -49,7 +48,13 @@ class _WithdrawPageState extends State<WithdrawPage> {
   @override
   Widget build(BuildContext context) {
     final appState = context.read<AppState>();
-    final balance = context.watch<AppState>().user?.balance ?? 0;
+    final state = context.watch<AppState>();
+    // The account in focus, not the user's grand total — you cannot withdraw
+    // from a pocket you are not looking at.
+    final balance = state.spendableBalance;
+    // Served, never hardcoded: the client used to hold its own copy of this
+    // number and would quote the old fee while the server charged the new one.
+    final fee = state.config.withdrawalFee;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Retirer des fonds')),
@@ -126,7 +131,7 @@ class _WithdrawPageState extends State<WithdrawPage> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text('Frais de retrait', style: TextStyle(color: AppColors.amber700, fontSize: 13)),
-                Text(Formatters.cfa(_withdrawalFee), style: const TextStyle(color: AppColors.amber700, fontWeight: FontWeight.w700, fontSize: 13)),
+                Text(Formatters.cfa(fee), style: const TextStyle(color: AppColors.amber700, fontWeight: FontWeight.w700, fontSize: 13)),
               ],
             ),
           ),
@@ -143,7 +148,7 @@ class _WithdrawPageState extends State<WithdrawPage> {
                 setState(() => _error = 'Entrez un montant valide.');
                 return;
               }
-              if (_amount + _withdrawalFee > balance) {
+              if (_amount + fee > balance) {
                 setState(() => _error = 'Solde insuffisant pour ce retrait.');
                 return;
               }
@@ -154,8 +159,8 @@ class _WithdrawPageState extends State<WithdrawPage> {
                 summaryLabel: 'Montant à retirer',
                 amount: _amount,
                 confirmLabel: 'Confirmer le retrait',
-                onConfirm: () async {
-                  final res = await appState.withdraw(method: destination, amount: _amount);
+                onConfirm: (pin) async {
+                  final res = await appState.withdraw(method: destination, amount: _amount, pin: pin);
                   _amountCtrl.clear();
                   return (ref: res.ref);
                 },

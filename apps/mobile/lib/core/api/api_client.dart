@@ -25,6 +25,13 @@ class ApiClient {
   /// and the UI should return to the login screen.
   final void Function()? onSessionExpired;
 
+  /// Which account requests act on.
+  ///
+  /// Sent as `X-Account-Id`; when it is null the server falls back to the
+  /// caller's main account, which is what lets every screen written before
+  /// sub-accounts existed keep working untouched.
+  String? activeAccountId;
+
   Future<void>? _pendingRefresh;
 
   static const _timeout = Duration(seconds: 20);
@@ -35,6 +42,8 @@ class ApiClient {
     final headers = <String, String>{'Content-Type': 'application/json'};
     final token = tokens.accessToken;
     if (withAuth && token != null) headers['Authorization'] = 'Bearer $token';
+    final account = activeAccountId;
+    if (withAuth && account != null) headers['X-Account-Id'] = account;
     return headers;
   }
 

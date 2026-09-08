@@ -1,6 +1,5 @@
 package com.easyexchange.backend.user;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -54,14 +53,33 @@ public class User implements UserDetails {
     @Column(name = "kyc_level", nullable = false)
     private Integer kycLevel = 1;
 
-    @Column(nullable = false, precision = 14, scale = 2)
-    private BigDecimal balance = BigDecimal.ZERO;
+    // The balance deliberately does not live here any more: it moved onto
+    // Account, so a user can hold several of them and so a debit can take an
+    // optimistic lock. The `users.balance` column still exists in the
+    // database — SchemaMigration relaxes it to nullable and zeroes it — but
+    // nothing reads it. Use AccountService.totalBalance(user).
 
     @Column(nullable = false)
     private boolean verified = false;
 
     @Column(name = "pin_enabled", nullable = false)
     private boolean pinEnabled = true;
+
+    /**
+     * BCrypt hash of the 4-digit transaction PIN, or null when the user has
+     * not chosen one yet.
+     *
+     * <p>Before this existed the PIN was the literal string "1234" compiled
+     * into the mobile app and checked on the device — so every account had
+     * the same PIN, and any client that skipped the sheet moved money
+     * without one. Hashed and verified server-side, it is a real second
+     * factor on a debit.
+     */
+    @Column(name = "pin_hash")
+    private String pinHash;
+
+    @Column(name = "pin_updated_at")
+    private Instant pinUpdatedAt;
 
     @Column(name = "two_fa_enabled", nullable = false)
     private boolean twoFaEnabled = true;

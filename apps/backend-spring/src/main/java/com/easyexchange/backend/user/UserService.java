@@ -7,6 +7,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.easyexchange.backend.account.AccountRepository;
+import com.easyexchange.backend.account.AccountService;
 import com.easyexchange.backend.apikeys.ApiKeyRepository;
 import com.easyexchange.backend.common.ApiException;
 import com.easyexchange.backend.team.TeamMemberRepository;
@@ -26,6 +28,8 @@ public class UserService {
     private final InvoiceRepository invoiceRepository;
     private final TeamMemberRepository teamMemberRepository;
     private final ApiKeyRepository apiKeyRepository;
+    private final AccountRepository accountRepository;
+    private final AccountService accountService;
 
     public UserService(
             UserRepository userRepository,
@@ -34,7 +38,9 @@ public class UserService {
             TransactionRepository transactionRepository,
             InvoiceRepository invoiceRepository,
             TeamMemberRepository teamMemberRepository,
-            ApiKeyRepository apiKeyRepository) {
+            ApiKeyRepository apiKeyRepository,
+            AccountRepository accountRepository,
+            AccountService accountService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.contactRepository = contactRepository;
@@ -42,6 +48,8 @@ public class UserService {
         this.invoiceRepository = invoiceRepository;
         this.teamMemberRepository = teamMemberRepository;
         this.apiKeyRepository = apiKeyRepository;
+        this.accountRepository = accountRepository;
+        this.accountService = accountService;
     }
 
     public User register(RegisterRequest request) {
@@ -65,7 +73,13 @@ public class UserService {
         user.setAccountNumber(generateAccountNumber());
         user.setAccountType(accountType);
         user.setCompanyName(accountType == AccountType.BUSINESS ? request.companyName().trim() : null);
-        return userRepository.save(user);
+        User saved = userRepository.save(user);
+
+        // Every user needs somewhere for money to sit from the first second.
+        // The main account carries the same number as the user, so an
+        // account number is still one thing rather than two.
+        accountService.createMainAccount(saved, saved.getAccountNumber(), java.math.BigDecimal.ZERO);
+        return saved;
     }
 
     private String generateAccountNumber() {
@@ -132,7 +146,7 @@ public class UserService {
     }
 
     /** Irreversible: wipes every row this account owns (contacts,
-     * transactions, invoices, team, API keys) before removing the account
+     * transactions, invoices, team, API keys, accounts) before removing the account
      * itself — there's no FK cascade at the DB level, so it's done here.
      * Callers must verify the password themselves first. */
     @Transactional
@@ -142,6 +156,7 @@ public class UserService {
         invoiceRepository.deleteByOwner(user);
         teamMemberRepository.deleteByOwner(user);
         apiKeyRepository.deleteByOwner(user);
+        accountRepository.deleteByOwner(user);
         userRepository.delete(user);
     }
 }

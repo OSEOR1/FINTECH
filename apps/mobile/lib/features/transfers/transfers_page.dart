@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/format/formatters.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_avatar.dart';
 import '../../core/widgets/app_card.dart';
@@ -38,9 +39,12 @@ class TransfersPage extends StatelessWidget {
                   const Text("Envoyer de l'argent",
                       style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                   const SizedBox(height: 4),
-                  const Text(
-                    'Transfert instantané, frais fixes de 250 FCFA',
-                    style: TextStyle(color: AppColors.slate500, fontSize: 12.5),
+                  Text(
+                    // Served, not hardcoded: this line used to quote 250 in
+                    // prose while the server was free to charge anything.
+                    'Transfert instantané, frais fixes de '
+                    '${Formatters.cfa(appState.config.transferFee)}',
+                    style: const TextStyle(color: AppColors.slate500, fontSize: 12.5),
                   ),
                   const SizedBox(height: 14),
                   SizedBox(
@@ -108,7 +112,7 @@ class TransfersPage extends StatelessWidget {
                     ),
                   for (final (i, tx) in history.indexed) ...[
                     FadeIn.staggered(index: i, child: TransactionTile(tx: tx)),
-                    if (tx != history.last) const Divider(),
+                    if (i < history.length - 1) const Divider(),
                   ],
                 ],
               ),

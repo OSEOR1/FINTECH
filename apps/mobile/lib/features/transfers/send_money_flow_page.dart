@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/format/formatters.dart';
@@ -15,9 +16,13 @@ import '../../data/mock/mock_data.dart';
 import '../../data/models/contact.dart';
 import '../../state/app_state.dart';
 
-const _correctPin = '1234';
-const _correctOtp = '123456';
-const _steps = ['Saisie', 'Confirmation', 'Code PIN', 'Succès'];
+
+/// The SMS step that used to sit between confirmation and success is gone.
+/// It compared the typed code against a constant in this file, so it let
+/// every transfer through and stopped none — a control that does nothing is
+/// worse than no control, because it is mistaken for one. The PIN is now
+/// checked server-side, which makes it the real second factor.
+const _steps = ['Saisie', 'Confirmation', 'Succès'];
 
 class SendMoneyFlowPage extends StatefulWidget {
   const SendMoneyFlowPage({super.key, this.contactId});
@@ -41,17 +46,11 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
   String? _amountError;
 
   String _pin = '';
-  bool _pinError = false;
 
-  String _otp = '';
-  bool _otpError = false;
-
-  /// Message from the API when the transfer itself is refused (insufficient
-  /// balance, daily cap, server unreachable) — distinct from a wrong OTP.
+  /// Message from the API when the transfer is refused — insufficient
+  /// balance, daily cap reached, wrong PIN, server unreachable.
   String? _submitError;
   bool _submitting = false;
-  int _secondsLeft = 272;
-  Timer? _timer;
 
   ({String ref, num total, Contact recipient})? _result;
 
@@ -67,7 +66,6 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
 
   @override
   void dispose() {
-    _timer?.cancel();
     _phoneCtrl.dispose();
     _nameCtrl.dispose();
     _amountCtrl.dispose();
@@ -83,18 +81,6 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
 
   num get _amountNum => num.tryParse(_amountCtrl.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
   num get _total => _amountNum + MockData.transferFee;
-
-  void _startTimer() {
-    _timer?.cancel();
-    setState(() => _secondsLeft = 272);
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (_secondsLeft <= 0) {
-        t.cancel();
-        return;
-      }
-      setState(() => _secondsLeft -= 1);
-    });
-  }
 
   bool _validateStep1(AppState appState) {
     final matched = _matchedContact(appState);
@@ -150,23 +136,12 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
     );
   }
 
-  Future<void> _confirmPin() async {
-    if (_pin.length != 4) return;
-    if (_pin != _correctPin) {
-      setState(() => _pinError = true);
-      return;
-    }
-    setState(() => _step = 3);
-    _startTimer();
-  }
-
-  Future<void> _validateOtp(AppState appState) async {
-    if (_otp.length != 6) return;
-    if (_otp != _correctOtp) {
-      setState(() => _otpError = true);
-      return;
-    }
-    _timer?.cancel();
+  /// Sends the transfer, handing the typed PIN to the server to judge.
+  ///
+  /// This screen no longer decides whether the PIN is right — it cannot,
+  /// and pretending otherwise is what made every account's PIN 1234.
+  Future<void> _submitTransfer(AppState appState) async {
+    if (_pin.length != 4 || _submitting) return;
     setState(() {
       _submitting = true;
       _submitError = null;
@@ -176,19 +151,25 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
       final matched = _matchedContact(appState);
       final recipient = matched ??
           await appState.addContact(name: _nameCtrl.text.trim(), phone: _phoneCtrl.text.trim());
-      final result =
-          await appState.sendMoney(contact: recipient, amount: _amountNum, motif: _motifCtrl.text.trim());
+      final result = await appState.sendMoney(
+        contact: recipient,
+        amount: _amountNum,
+        motif: _motifCtrl.text.trim(),
+        pin: _pin,
+      );
       if (!mounted) return;
       setState(() {
         _result = (ref: result.ref, total: result.total, recipient: recipient);
         _submitting = false;
-        _step = 4;
+        _step = 3;
       });
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
         _submitting = false;
         _submitError = e.message;
+        // A rejected PIN should be retypeable straight away.
+        _pin = '';
       });
     } catch (_) {
       if (!mounted) return;
@@ -208,9 +189,9 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
       backgroundColor: AppColors.slate100,
       appBar: AppBar(
         leading: IconButton(
-          icon: Icon(_step == 4 ? Icons.close : Icons.arrow_back_ios_new_rounded, size: 20),
+          icon: Icon(_step == 3 ? Icons.close : Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () {
-            if (_step == 1 || _step == 4) {
+            if (_step == 1 || _step == 3) {
               context.pop();
             } else {
               setState(() => _step -= 1);
@@ -220,7 +201,6 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
         title: Text(switch (_step) {
           1 => "Envoyer de l'argent",
           2 => 'Récapitulatif',
-          3 => 'Vérification OTP',
           _ => 'Transfert effectué',
         }),
       ),
@@ -234,8 +214,7 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
               const SizedBox(height: 22),
               if (_step == 1) _buildStep1(appState, matchedContact),
               if (_step == 2) _buildStep2(appState, matchedContact),
-              if (_step == 3) _buildStep3(appState),
-              if (_step == 4 && _result != null) _buildStep4(),
+              if (_step == 3 && _result != null) _buildSuccessStep(),
             ],
           ),
         ),
@@ -401,76 +380,23 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
           ),
         ),
         const SizedBox(height: 16),
-        const _FieldLabel('CODE PIN  (indice : 1234)'),
+        const _FieldLabel('CODE PIN'),
         const SizedBox(height: 4),
         Center(
           child: PinPad(
             length: 4,
             value: _pin,
             autoFocus: true,
-            error: _pinError,
+            error: _submitError != null,
             onChanged: (v) => setState(() {
               _pin = v;
-              _pinError = false;
+              _submitError = null;
             }),
           ),
         ),
-        if (_pinError)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text('Code PIN incorrect. Réessayez.', style: TextStyle(color: AppColors.rose600, fontSize: 12)),
-          ),
-        const SizedBox(height: 20),
-        ElevatedButton(
-          onPressed: _pin.length == 4 ? _confirmPin : null,
-          child: const Text('Confirmer le transfert'),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton(onPressed: () => context.pop(), child: const Text('Annuler')),
-      ],
-    );
-  }
-
-  Widget _buildStep3(AppState appState) {
-    final minutes = (_secondsLeft ~/ 60).toString().padLeft(2, '0');
-    final seconds = (_secondsLeft % 60).toString().padLeft(2, '0');
-    final phone = appState.user?.phone ?? '';
-    return Column(
-      children: [
-        Container(
-          width: 64,
-          height: 64,
-          decoration: const BoxDecoration(color: AppColors.brand50, shape: BoxShape.circle),
-          child: const Icon(Icons.smartphone_rounded, color: AppColors.brand600, size: 30),
-        ),
-        const SizedBox(height: 14),
-        const Text('Code envoyé par SMS', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-        const SizedBox(height: 4),
-        Text(
-          'Entrez le code reçu au ${phone.length > 9 ? phone.substring(0, 9) : phone} •• ••',
-          style: const TextStyle(color: AppColors.slate500, fontSize: 12.5),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 22),
-        PinPad(
-          length: 6,
-          masked: false,
-          value: _otp,
-          autoFocus: true,
-          error: _otpError,
-          onChanged: (v) => setState(() {
-            _otp = v;
-            _otpError = false;
-          }),
-        ),
-        if (_otpError)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text('Code incorrect. Réessayez.', style: TextStyle(color: AppColors.rose600, fontSize: 12)),
-          ),
         if (_submitError != null)
           Padding(
-            padding: const EdgeInsets.only(top: 12),
+            padding: const EdgeInsets.only(top: 10),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(color: AppColors.rose50, borderRadius: BorderRadius.circular(12)),
@@ -482,63 +408,32 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
                   Expanded(
                     child: Text(
                       _submitError!,
-                      style: const TextStyle(color: AppColors.rose600, fontSize: 12, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                          color: AppColors.rose600, fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ],
               ),
             ),
           ),
-        const SizedBox(height: 6),
-        const Text('indice : 123456', style: TextStyle(color: AppColors.slate400, fontSize: 11.5)),
-        const SizedBox(height: 14),
-        Text.rich(
-          TextSpan(
-            style: const TextStyle(color: AppColors.slate500, fontSize: 13),
-            children: [
-              const TextSpan(text: 'Expire dans '),
-              TextSpan(text: '$minutes:$seconds', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.slate900)),
-            ],
-          ),
-        ),
         const SizedBox(height: 20),
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton(
-            onPressed: (_otp.length == 6 && !_submitting) ? () => _validateOtp(appState) : null,
-            child: _submitting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  )
-                : const Text('Valider le code'),
-          ),
+        ElevatedButton(
+          onPressed: (_pin.length == 4 && !_submitting) ? () => _submitTransfer(appState) : null,
+          child: _submitting
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                )
+              : const Text('Confirmer le transfert'),
         ),
-        const SizedBox(height: 14),
-        TextButton(
-          onPressed: () {
-            setState(() {
-              _otp = '';
-              _otpError = false;
-            });
-            _startTimer();
-          },
-          child: const Text.rich(
-            TextSpan(
-              style: TextStyle(color: AppColors.slate500, fontSize: 13),
-              children: [
-                TextSpan(text: 'Pas reçu ? '),
-                TextSpan(text: 'Renvoyer le code', style: TextStyle(color: AppColors.brand600, fontWeight: FontWeight.w700)),
-              ],
-            ),
-          ),
-        ),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: () => context.pop(), child: const Text('Annuler')),
       ],
     );
   }
 
-  Widget _buildStep4() {
+  Widget _buildSuccessStep() {
     final r = _result!;
     return Column(
       children: [
@@ -576,11 +471,17 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
         SizedBox(
           width: double.infinity,
           child: ElevatedButton.icon(
-            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Reçu ${r.ref} enregistré.')),
+            // Shares the receipt rather than claiming to save a file that
+            // was never written. The button used to show "Reçu enregistré"
+            // and do nothing at all.
+            onPressed: () => SharePlus.instance.share(
+              ShareParams(
+                text: _receiptText(r),
+                subject: 'Reçu easyExchange ${r.ref}',
+              ),
             ),
-            icon: const Icon(Icons.download_outlined, size: 18),
-            label: const Text('Télécharger le reçu'),
+            icon: const Icon(Icons.ios_share_rounded, size: 18),
+            label: const Text('Partager le reçu'),
           ),
         ),
         const SizedBox(height: 8),
@@ -590,6 +491,20 @@ class _SendMoneyFlowPageState extends State<SendMoneyFlowPage> {
         ),
       ],
     );
+  }
+
+  /// The receipt as plain text — everything a user would want to forward to
+  /// the person they paid.
+  String _receiptText(({String ref, num total, Contact recipient}) r) {
+    return [
+      'Reçu easyExchange',
+      'Référence : ${r.ref}',
+      'Destinataire : ${r.recipient.name} (${r.recipient.phone})',
+      'Montant : ${Formatters.cfa(_amountNum)}',
+      'Frais : ${Formatters.cfa(r.total - _amountNum)}',
+      'Total débité : ${Formatters.cfa(r.total)}',
+      'Date : ${Formatters.dateTimeFull(DateTime.now())}',
+    ].join('\n');
   }
 
   static String _formattedNow() {

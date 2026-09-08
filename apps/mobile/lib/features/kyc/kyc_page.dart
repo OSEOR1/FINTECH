@@ -112,13 +112,29 @@ class _KycLevelCard extends StatelessWidget {
           ),
           if (level.status == KycLevelStatus.incomplete) ...[
             const SizedBox(height: 10),
-            SizedBox(
+            // There is no document-upload endpoint and no way to advance a
+            // level from the app, so this says what actually has to happen
+            // instead of a button that only ever shows a toast.
+            Container(
               width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Téléversez votre justificatif de domicile.')),
-                ),
-                child: const Text('Compléter mon profil →'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.slate50,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.info_outline_rounded, size: 15, color: AppColors.slate500),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Vérification en agence pour le moment : présentez votre pièce '
+                      "d'identité dans un point easyExchange pour passer à ce niveau.",
+                      style: TextStyle(color: AppColors.slate500, fontSize: 11.5, height: 1.4),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

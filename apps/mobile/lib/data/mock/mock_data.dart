@@ -9,6 +9,10 @@ import '../models/user_profile.dart';
 /// Static seed data mirrored from apps/web/src/data/mockData.ts so the two
 /// clients demo identically until they're wired to a shared backend.
 class MockData {
+  /// Matches MockAppRepository's main account id — the demo transactions all
+  /// belong to it.
+  static const _main = 'acc-main';
+
   MockData._();
 
   static const transferFee = 250;
@@ -41,60 +45,72 @@ class MockData {
     final now = DateTime.now();
     return [
       AppTransaction(
+        accountId: _main,
+        counterAccountId: null,
         id: 't1',
         kind: TransactionKind.recharge,
         label: 'Recharge T-Money',
-        meta: "Aujourd'hui, 10h14",
+        meta: 'T-Money',
         amount: 50000,
         status: TransactionStatus.valide,
         ref: 'TMN-20260609-40021',
         timestamp: now.subtract(const Duration(hours: 3)),
       ),
       AppTransaction(
+        accountId: _main,
+        counterAccountId: null,
         id: 't2',
         kind: TransactionKind.transferOut,
         label: 'Transfert vers Koffi M.',
-        meta: 'Hier, 17h30',
+        meta: 'Loyer',
         amount: -15000,
         status: TransactionStatus.valide,
         ref: 'TRF-20260608-83210',
         timestamp: now.subtract(const Duration(hours: 20)),
       ),
       AppTransaction(
+        accountId: _main,
+        counterAccountId: null,
         id: 't3',
         kind: TransactionKind.bill,
         label: 'Facture CEET',
-        meta: '08 juin, 09h00',
+        meta: 'Solde easyExchange',
         amount: -12500,
         status: TransactionStatus.paye,
         ref: 'CEET-20260608-88274',
         timestamp: now.subtract(const Duration(hours: 30)),
       ),
       AppTransaction(
+        accountId: _main,
+        counterAccountId: null,
         id: 't4',
         kind: TransactionKind.recharge,
         label: 'Recharge Wave',
-        meta: '07 juin, 14h22',
+        meta: 'Wave',
         amount: 100000,
         status: TransactionStatus.valide,
         ref: 'WAV-20260607-10093',
         timestamp: now.subtract(const Duration(hours: 48)),
       ),
       AppTransaction(
+        accountId: _main,
+        counterAccountId: null,
         id: 't5',
         kind: TransactionKind.transferIn,
         label: 'Reçu de Ama Sena',
-        meta: '05 juin, 11h05',
+        meta: 'Remboursement',
         amount: 30000,
         status: TransactionStatus.valide,
         ref: 'TRF-20260605-33812',
         timestamp: now.subtract(const Duration(hours: 96)),
       ),
       AppTransaction(
+        accountId: _main,
+        counterAccountId: null,
         id: 't6',
         kind: TransactionKind.withdrawal,
         label: 'Retrait vers Mobile Money',
-        meta: '03 juin, 08h40',
+        meta: 'Flooz (Moov)',
         amount: -20000,
         status: TransactionStatus.valide,
         ref: 'WDR-20260603-77120',
@@ -110,52 +126,79 @@ class MockData {
         QuickService(id: 'ceet', name: 'CEET', code: 'CEET', colorKey: 'rose'),
       ];
 
-  static List<Invoice> initialInvoices() => const [
+  /// Deadlines are relative to today so the demo always has one bill that
+  /// is comfortably ahead and one that is already late — the overdue state
+  /// is worth seeing without editing fixtures.
+  static List<Invoice> initialInvoices() {
+    final today = DateTime.now();
+    DateTime inDays(int d) => DateTime(today.year, today.month, today.day + d);
+
+    Invoice due({
+      required String id,
+      required String provider,
+      required String category,
+      required String label,
+      required num amount,
+      required DateTime dueOn,
+      required String ref,
+      required String colorKey,
+      InvoiceRecurrence recurrence = InvoiceRecurrence.none,
+    }) =>
         Invoice(
-          id: 'inv1',
-          provider: 'CEET',
-          category: 'Électricité',
-          label: 'Facture CEET — Juin 2026',
-          amount: 12500,
-          dueDate: '15 juin 2026',
+          id: id,
+          provider: provider,
+          category: category,
+          label: label,
+          amount: amount,
+          dueOn: dueOn,
           status: InvoiceStatus.due,
-          ref: 'CEET-88301',
-          colorKey: 'rose',
-        ),
-        Invoice(
-          id: 'inv2',
-          provider: 'YAS',
-          category: 'Eau',
-          label: 'Facture YAS — Juin 2026',
-          amount: 6200,
-          dueDate: '18 juin 2026',
-          status: InvoiceStatus.due,
-          ref: 'YAS-40217',
-          colorKey: 'cyan',
-        ),
-        Invoice(
-          id: 'inv3',
-          provider: 'Togocom',
-          category: 'Internet',
-          label: 'Abonnement Internet Togocom',
-          amount: 15000,
-          dueDate: '20 juin 2026',
-          status: InvoiceStatus.due,
-          ref: 'TGC-90114',
-          colorKey: 'indigo',
-        ),
-        Invoice(
-          id: 'inv4',
-          provider: 'CEET',
-          category: 'Électricité',
-          label: 'Facture CEET — Mai 2026',
-          amount: 11800,
-          dueDate: '15 mai 2026',
-          status: InvoiceStatus.paid,
-          ref: 'CEET-88274',
-          colorKey: 'rose',
-        ),
-      ];
+          direction: InvoiceDirection.payable,
+          recurrence: recurrence,
+          overdue: dueOn.isBefore(inDays(0)),
+          settledExternally: false,
+          paidAt: null,
+          paidMethod: null,
+          paidRef: null,
+          ref: ref,
+          colorKey: colorKey,
+        );
+
+    return [
+      due(
+        id: 'inv1',
+        provider: 'CEET',
+        category: 'Électricité',
+        label: 'Facture CEET — ce mois',
+        amount: 12500,
+        dueOn: inDays(-3),
+        ref: 'CEET-88301',
+        colorKey: 'rose',
+        recurrence: InvoiceRecurrence.monthly,
+      ),
+      due(
+        id: 'inv2',
+        provider: 'YAS',
+        category: 'Eau',
+        label: 'Facture YAS — ce mois',
+        amount: 6200,
+        dueOn: inDays(4),
+        ref: 'YAS-40217',
+        colorKey: 'cyan',
+        recurrence: InvoiceRecurrence.monthly,
+      ),
+      due(
+        id: 'inv3',
+        provider: 'Togocom',
+        category: 'Internet',
+        label: 'Abonnement Internet Togocom',
+        amount: 15000,
+        dueOn: inDays(12),
+        ref: 'TGC-90114',
+        colorKey: 'indigo',
+        recurrence: InvoiceRecurrence.monthly,
+      ),
+    ];
+  }
 
   static List<TelecomOperator> operators() => const [
         TelecomOperator(

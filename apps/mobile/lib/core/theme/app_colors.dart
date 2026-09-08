@@ -31,6 +31,8 @@ class AppColors {
   static const emerald50 = Color(0xFFECFDF5);
   static const emerald600 = Color(0xFF059669);
   static const rose50 = Color(0xFFFFF1F2);
+  /// Border weight for a warning surface — rose50 alone has no edge.
+  static const rose200 = Color(0xFFFECDD3);
   static const rose500 = Color(0xFFF43F5E);
   static const rose600 = Color(0xFFE11D48);
   static const amber50 = Color(0xFFFFFBEB);
@@ -59,6 +61,10 @@ class AppColors {
         return (indigo50, indigo700);
       case 'cyan':
         return (cyan50, cyan700);
+      // Neutral tile, for rows that are bookkeeping rather than a category
+      // of their own — a fee, an internal move.
+      case 'slate':
+        return (slate100, slate600);
       case 'brand':
       default:
         return (brand50, brand600);

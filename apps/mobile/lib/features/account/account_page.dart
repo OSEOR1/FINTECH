@@ -85,12 +85,19 @@ class AccountPage extends StatelessWidget {
                   child: const Icon(Icons.verified_user_outlined, color: AppColors.emerald600, size: 20),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Vérification d\'identité', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                      Text('Niveau intermédiaire actif', style: TextStyle(color: AppColors.slate400, fontSize: 12)),
+                      const Text("Vérification d'identité",
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                      // The user's actual level. This line used to be the
+                      // literal string "Niveau intermédiaire actif", sitting
+                      // a few lines below the real one.
+                      Text(user.levelLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: AppColors.slate400, fontSize: 12)),
                     ],
                   ),
                 ),
@@ -104,6 +111,8 @@ class AccountPage extends StatelessWidget {
             child: Column(
               children: [
                 _MenuTile(icon: Icons.account_balance_wallet_outlined, label: 'Mon portefeuille', onTap: () => context.push('/portefeuille')),
+                const Divider(height: 1),
+                _MenuTile(icon: Icons.savings_outlined, label: 'Mes caisses', onTap: () => context.push('/caisses')),
                 const Divider(height: 1),
                 _MenuTile(icon: Icons.sim_card_outlined, label: 'Crédit & forfaits', onTap: () => context.push('/credit')),
                 const Divider(height: 1),

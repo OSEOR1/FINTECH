@@ -11,7 +11,10 @@ import 'package:flutter/material.dart';
 /// backend stores `method` as free text and echoes it into the transaction
 /// history, so a mismatch would show up as two different-looking entries
 /// for the same real-world payment.
-enum PaymentCategory { wallet, mobileMoney, card, paypal, crypto }
+/// [jar] is the odd one out: its options are not a fixed catalogue but the
+/// user's own caisses, each with its own balance. It only appears on screens
+/// that pass it in *and* where the user actually has one.
+enum PaymentCategory { wallet, jar, mobileMoney, card, paypal, crypto }
 
 class PaymentCategoryMeta {
   const PaymentCategoryMeta({
@@ -36,6 +39,13 @@ const Map<PaymentCategory, PaymentCategoryMeta> paymentCategoryMeta = {
     desc: 'Utiliser votre solde',
     icon: Icons.account_balance_wallet_outlined,
     colorKey: 'brand',
+  ),
+  PaymentCategory.jar: PaymentCategoryMeta(
+    id: PaymentCategory.jar,
+    label: 'Mes caisses',
+    desc: 'Payer depuis une enveloppe',
+    icon: Icons.savings_outlined,
+    colorKey: 'emerald',
   ),
   PaymentCategory.mobileMoney: PaymentCategoryMeta(
     id: PaymentCategory.mobileMoney,
@@ -70,6 +80,14 @@ const Map<PaymentCategory, PaymentCategoryMeta> paymentCategoryMeta = {
 /// The server sentinel meaning "debit the internal balance".
 /// Must match `WalletService.WALLET_BALANCE_METHOD` byte-for-byte.
 const String walletMethodLabel = 'Solde easyExchange';
+
+/// Prefix the server uses to recognise "pay out of this caisse".
+/// Must match `WalletService.JAR_METHOD_PREFIX` byte-for-byte, em dash
+/// included — the server looks the jar up by the text after it.
+const String jarMethodPrefix = 'Caisse — ';
+
+/// The single string the API stores for a payment out of [jar].
+String jarMethodLabel(String jarLabel) => '$jarMethodPrefix${jarLabel.trim()}';
 
 class CryptoCurrency {
   const CryptoCurrency({
@@ -231,12 +249,21 @@ final List<MobileMoneyOperator> mobileMoneyOperators = [
 
 /// What the user picked, resolved down to the single string the API stores.
 class PaymentSelection {
-  const PaymentSelection({required this.category, required this.label});
+  const PaymentSelection({required this.category, required this.label, this.jarId});
 
   final PaymentCategory category;
 
   /// Composed exactly like the web's `usePaymentMethod.methodLabel()`.
   final String label;
 
+  /// Set only for [PaymentCategory.jar] — which caisse to debit.
+  final String? jarId;
+
   bool get isWallet => category == PaymentCategory.wallet;
+
+  bool get isJar => category == PaymentCategory.jar;
+
+  /// True when the money comes out of an easyExchange balance rather than
+  /// an outside source. Both of those need a PIN; the external ones don't.
+  bool get isInternal => isWallet || isJar;
 }

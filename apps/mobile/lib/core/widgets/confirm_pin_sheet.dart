@@ -4,15 +4,24 @@ import '../format/formatters.dart';
 import '../theme/app_colors.dart';
 import 'pin_pad.dart';
 
-const _correctPin = '1234';
-
+/// Asks for the transaction PIN, then runs [onConfirm] with it.
+///
+/// The PIN used to be compared against a constant compiled into this file,
+/// so every account's PIN was the same four digits and any client that
+/// skipped this sheet moved money without one. The sheet no longer knows
+/// whether a PIN is correct — it collects it and lets the server decide,
+/// which is the only place that answer means anything.
+///
+/// [requiresPin] is false for operations that move none of our money (a bill
+/// the user settled by card at the counter); the sheet then just confirms.
 Future<void> showConfirmPinSheet(
   BuildContext context, {
   required String title,
   required String summaryLabel,
   required num amount,
   String confirmLabel = 'Confirmer',
-  required Future<({String ref})?> Function() onConfirm,
+  bool requiresPin = true,
+  required Future<({String ref})?> Function(String pin) onConfirm,
 }) {
   return showModalBottomSheet(
     context: context,
@@ -24,6 +33,7 @@ Future<void> showConfirmPinSheet(
       summaryLabel: summaryLabel,
       amount: amount,
       confirmLabel: confirmLabel,
+      requiresPin: requiresPin,
       onConfirm: onConfirm,
     ),
   );
@@ -35,6 +45,7 @@ class _ConfirmPinSheet extends StatefulWidget {
     required this.summaryLabel,
     required this.amount,
     required this.confirmLabel,
+    required this.requiresPin,
     required this.onConfirm,
   });
 
@@ -42,7 +53,8 @@ class _ConfirmPinSheet extends StatefulWidget {
   final String summaryLabel;
   final num amount;
   final String confirmLabel;
-  final Future<({String ref})?> Function() onConfirm;
+  final bool requiresPin;
+  final Future<({String ref})?> Function(String pin) onConfirm;
 
   @override
   State<_ConfirmPinSheet> createState() => _ConfirmPinSheetState();
@@ -50,7 +62,6 @@ class _ConfirmPinSheet extends StatefulWidget {
 
 class _ConfirmPinSheetState extends State<_ConfirmPinSheet> {
   String _pin = '';
-  bool _error = false;
   bool _submitting = false;
   String? _ref;
 
@@ -59,11 +70,7 @@ class _ConfirmPinSheetState extends State<_ConfirmPinSheet> {
   String? _apiError;
 
   Future<void> _submit() async {
-    if (_pin.length != 4) return;
-    if (_pin != _correctPin) {
-      setState(() => _error = true);
-      return;
-    }
+    if (widget.requiresPin && _pin.length != 4) return;
     setState(() {
       _submitting = true;
       _apiError = null;
@@ -71,12 +78,14 @@ class _ConfirmPinSheetState extends State<_ConfirmPinSheet> {
 
     ({String ref})? result;
     try {
-      result = await widget.onConfirm();
+      result = await widget.onConfirm(_pin);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
         _submitting = false;
         _apiError = e.message;
+        // Clear the pad so a rejected PIN can be retyped straight away.
+        _pin = '';
       });
       return;
     } catch (_) {
@@ -141,37 +150,34 @@ class _ConfirmPinSheetState extends State<_ConfirmPinSheet> {
           ],
         ),
       ),
-      const SizedBox(height: 14),
-      const Row(
-        children: [
-          Icon(Icons.lock_outline, size: 14, color: AppColors.slate500),
-          SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              'Entrez votre code PIN à 4 chiffres (indice : 1234)',
-              style: TextStyle(fontSize: 12, color: AppColors.slate500),
+      if (widget.requiresPin) ...[
+        const SizedBox(height: 14),
+        const Row(
+          children: [
+            Icon(Icons.lock_outline, size: 14, color: AppColors.slate500),
+            SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Entrez votre code PIN à 4 chiffres',
+                style: TextStyle(fontSize: 12, color: AppColors.slate500),
+              ),
             ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Center(
+          child: PinPad(
+            length: 4,
+            value: _pin,
+            autoFocus: true,
+            error: _apiError != null,
+            onChanged: (v) => setState(() {
+              _pin = v;
+              _apiError = null;
+            }),
           ),
-        ],
-      ),
-      const SizedBox(height: 14),
-      Center(
-        child: PinPad(
-          length: 4,
-          value: _pin,
-          autoFocus: true,
-          error: _error,
-          onChanged: (v) => setState(() {
-            _pin = v;
-            _error = false;
-          }),
         ),
-      ),
-      if (_error)
-        const Padding(
-          padding: EdgeInsets.only(top: 8),
-          child: Text('Code PIN incorrect. Réessayez.', style: TextStyle(color: AppColors.rose600, fontSize: 12)),
-        ),
+      ],
       if (_apiError != null)
         Padding(
           padding: const EdgeInsets.only(top: 12),
@@ -200,7 +206,7 @@ class _ConfirmPinSheetState extends State<_ConfirmPinSheet> {
       SizedBox(
         width: double.infinity,
         child: ElevatedButton(
-          onPressed: (_pin.length == 4 && !_submitting) ? _submit : null,
+          onPressed: ((!widget.requiresPin || _pin.length == 4) && !_submitting) ? _submit : null,
           child: _submitting
               ? const SizedBox(
                   width: 18,

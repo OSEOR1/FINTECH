@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/confirm_pin_sheet.dart';
 import '../../core/widgets/icon_tile.dart';
+import '../../core/text/initials.dart';
 import '../../state/app_state.dart';
 
 class CreditPage extends StatelessWidget {
@@ -28,7 +29,7 @@ class CreditPage extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      CodeTile(code: op.id.substring(0, 2).toUpperCase(), colorKey: op.colorKey, size: 40),
+                      CodeTile(code: initialsOf(op.id), colorKey: op.colorKey, size: 40),
                       const SizedBox(width: 10),
                       Expanded(child: Text(op.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
                     ],
@@ -51,8 +52,8 @@ class CreditPage extends StatelessWidget {
                             summaryLabel: op.name,
                             amount: plan.price,
                             confirmLabel: "Confirmer l'achat",
-                            onConfirm: () async {
-                              final res = await appState.buyPlan(op.id, plan.id);
+                            onConfirm: (pin) async {
+                              final res = await appState.buyPlan(op.id, plan.id, pin: pin);
                               return res == null ? null : (ref: res.ref);
                             },
                           );
