@@ -1,8 +1,11 @@
-import { ShieldCheck } from 'lucide-react'
+import { useState } from 'react'
+import { KeyRound, ShieldCheck } from 'lucide-react'
 import Topbar from '../components/layout/Topbar'
 import PageContainer from '../components/layout/PageContainer'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
+import Modal from '../components/ui/Modal'
+import PinPad from '../components/ui/PinPad'
 import { useAppStore } from '../store/useAppStore'
 import { useT } from '../i18n/I18nContext'
 import { isApiError } from '../auth/AuthContext'
@@ -25,13 +28,55 @@ export default function KycPage() {
   const user = useAppStore((s) => s.user)
   const kycLevels = useAppStore((s) => s.kycLevels)
   const toggleSecurity = useAppStore((s) => s.toggleSecurity)
+  const pinSet = useAppStore((s) => s.pinSet)
+  const setPin = useAppStore((s) => s.setPin)
   const pushToast = useAppStore((s) => s.pushToast)
+
+  const [pinModalOpen, setPinModalOpen] = useState(false)
+  const [pinPassword, setPinPassword] = useState('')
+  const [newPin, setNewPin] = useState('')
+  const [newPinConfirm, setNewPinConfirm] = useState('')
+  const [pinMismatch, setPinMismatch] = useState(false)
+  const [pinFormError, setPinFormError] = useState('')
+  const [savingPin, setSavingPin] = useState(false)
 
   async function handleToggle(key: 'pinEnabled' | 'twoFaEnabled') {
     try {
       await toggleSecurity(key)
     } catch (err) {
       pushToast({ title: 'Échec', description: isApiError(err) ? err.message : 'Réessayez.', tone: 'error' })
+    }
+  }
+
+  function closePinModal() {
+    setPinModalOpen(false)
+    setPinPassword('')
+    setNewPin('')
+    setNewPinConfirm('')
+    setPinMismatch(false)
+    setPinFormError('')
+    setSavingPin(false)
+  }
+
+  async function handleSavePin() {
+    if (savingPin) return
+    if (!pinPassword) {
+      setPinFormError('Le mot de passe est requis.')
+      return
+    }
+    if (newPin.length !== 4) return
+    if (newPin !== newPinConfirm) {
+      setPinMismatch(true)
+      return
+    }
+    setPinFormError('')
+    setSavingPin(true)
+    try {
+      await setPin(pinPassword, newPin)
+      closePinModal()
+    } catch (err) {
+      setPinFormError(isApiError(err) ? err.message : 'Impossible de définir le code PIN. Réessayez.')
+      setSavingPin(false)
     }
   }
 
@@ -79,9 +124,22 @@ export default function KycPage() {
             <div className="flex items-center justify-between py-3.5">
               <div>
                 <p className="text-sm font-medium text-slate-800">{t('Code PIN')}</p>
-                <p className="text-xs text-slate-400">{t('Requis pour valider vos transactions')}</p>
+                <p className="text-xs text-slate-400">
+                  {t('Requis pour valider vos transactions')}
+                  {user.pinEnabled && !pinSet && ` — ${t('aucun code défini')}`}
+                </p>
               </div>
-              <ToggleSwitch checked={user.pinEnabled} onChange={() => handleToggle('pinEnabled')} />
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="secondary"
+                  className="!px-3 !py-1.5 !text-xs"
+                  icon={<KeyRound className="h-3.5 w-3.5" />}
+                  onClick={() => setPinModalOpen(true)}
+                >
+                  {t(pinSet ? 'Changer' : 'Définir')}
+                </Button>
+                <ToggleSwitch checked={user.pinEnabled} onChange={() => handleToggle('pinEnabled')} />
+              </div>
             </div>
             <div className="flex items-center justify-between py-3.5">
               <div>
@@ -93,6 +151,55 @@ export default function KycPage() {
           </div>
         </Card>
       </PageContainer>
+
+      <Modal open={pinModalOpen} onClose={closePinModal} title={pinSet ? 'Changer votre code PIN' : 'Définir votre code PIN'}>
+        <div className="space-y-4">
+          <p className="text-xs text-slate-500">
+            {t('Ce code vous sera demandé pour confirmer vos recharges, retraits, transferts et paiements de factures.')}
+          </p>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+              {t('Mot de passe du compte')}
+            </label>
+            <input
+              type="password"
+              value={pinPassword}
+              onChange={(e) => {
+                setPinPassword(e.target.value)
+                setPinFormError('')
+              }}
+              placeholder="••••••••"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+            />
+          </div>
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{t('Nouveau code PIN')}</p>
+            <PinPad
+              value={newPin}
+              onChange={(v) => {
+                setNewPin(v)
+                setPinMismatch(false)
+              }}
+            />
+          </div>
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{t('Confirmez le code PIN')}</p>
+            <PinPad
+              value={newPinConfirm}
+              onChange={(v) => {
+                setNewPinConfirm(v)
+                setPinMismatch(false)
+              }}
+              error={pinMismatch}
+            />
+            {pinMismatch && <p className="mt-2 text-xs font-medium text-rose-500">{t('Les deux codes PIN ne correspondent pas.')}</p>}
+          </div>
+          {pinFormError && <p className="text-xs font-medium text-rose-500">{t(pinFormError)}</p>}
+          <Button fullWidth onClick={handleSavePin} disabled={savingPin || newPin.length !== 4}>
+            {savingPin ? t('Un instant...') : t('Enregistrer le code PIN')}
+          </Button>
+        </div>
+      </Modal>
     </>
   )
 }

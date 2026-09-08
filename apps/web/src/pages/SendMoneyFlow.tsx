@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ChevronLeft, X, BookUser, Lock, Smartphone, CheckCircle2, Download } from 'lucide-react'
+import { ChevronLeft, X, BookUser, Lock, Smartphone, CheckCircle2, Download, ShieldCheck } from 'lucide-react'
 import Topbar from '../components/layout/Topbar'
 import PageContainer from '../components/layout/PageContainer'
 import Card from '../components/ui/Card'
@@ -20,7 +20,6 @@ import type { Contact } from '../types'
 type Destination = 'easyexchange' | 'mobile_money'
 
 const steps = ['Saisie', 'Confirmation', 'Code PIN', 'Succès']
-const CORRECT_PIN = '1234'
 const CORRECT_OTP = '123456'
 
 type Step = 1 | 2 | 3 | 4
@@ -32,6 +31,8 @@ export default function SendMoneyFlow() {
   const contacts = useAppStore((s) => s.contacts)
   const user = useAppStore((s) => s.user)
   const sendMoney = useAppStore((s) => s.sendMoney)
+  const pinSet = useAppStore((s) => s.pinSet)
+  const setPin = useAppStore((s) => s.setPin)
 
   const preselectedId = (location.state as { contactId?: string } | null)?.contactId
 
@@ -50,8 +51,12 @@ export default function SendMoneyFlow() {
   const [mmPhoneConfirmed, setMmPhoneConfirmed] = useState(false)
   const [mmName, setMmName] = useState('')
 
-  const [pin, setPin] = useState('')
-  const [pinError, setPinError] = useState(false)
+  const [pin, setPinInput] = useState('')
+  const [confirmedPin, setConfirmedPin] = useState('')
+  const [setupPassword, setSetupPassword] = useState('')
+  const [setupPin, setSetupPin] = useState('')
+  const [setupPinConfirm, setSetupPinConfirm] = useState('')
+  const [setupMismatch, setSetupMismatch] = useState(false)
 
   const [otp, setOtp] = useState('')
   const [otpError, setOtpError] = useState(false)
@@ -113,7 +118,7 @@ export default function SendMoneyFlow() {
   // The actual transfer call — reached either after the OTP step (2FA on)
   // or straight after PIN confirmation (2FA off), so it's shared rather
   // than duplicated in both places.
-  async function finalizeTransfer() {
+  async function finalizeTransfer(pinValue: string) {
     setApiError('')
     setSubmitting(true)
     try {
@@ -122,30 +127,57 @@ export default function SendMoneyFlow() {
         name: destination === 'mobile_money' ? `${mmName.trim()} (${mmOperator?.name})` : newName.trim(),
         amount: amountNum,
         motif,
+        pin: pinValue,
       })
       setResult({ ref, total: totalDebited, recipient: contact })
       setStep(4)
     } catch (err) {
       setApiError(isApiError(err) ? err.message : 'Impossible de finaliser le transfert. Réessayez.')
+      setPinInput('')
     } finally {
       setSubmitting(false)
     }
   }
 
+  // Enabled but never created on the server yet: the person has to set one
+  // before this (or any) money-moving operation can go through.
+  const needsPinSetup = user.pinEnabled && !pinSet
+
   async function handleConfirmPin() {
-    if (user.pinEnabled) {
-      if (pin.length !== 4) return
-      if (pin !== CORRECT_PIN) {
-        setPinError(true)
+    let pinValue = ''
+    if (needsPinSetup) {
+      if (!setupPassword) {
+        setApiError('Le mot de passe est requis.')
         return
       }
+      if (setupPin.length !== 4) return
+      if (setupPin !== setupPinConfirm) {
+        setSetupMismatch(true)
+        return
+      }
+      setApiError('')
+      setSubmitting(true)
+      try {
+        await setPin(setupPassword, setupPin)
+      } catch (err) {
+        setApiError(isApiError(err) ? err.message : 'Impossible de définir le code PIN. Réessayez.')
+        setSubmitting(false)
+        return
+      }
+      setSubmitting(false)
+      pinValue = setupPin
+    } else if (user.pinEnabled) {
+      if (pin.length !== 4) return
+      pinValue = pin
     }
+
     if (user.twoFaEnabled) {
       setApiError('')
+      setConfirmedPin(pinValue)
       setStep(3)
       setSecondsLeft(272)
     } else {
-      await finalizeTransfer()
+      await finalizeTransfer(pinValue)
     }
   }
 
@@ -155,7 +187,7 @@ export default function SendMoneyFlow() {
       setOtpError(true)
       return
     }
-    await finalizeTransfer()
+    await finalizeTransfer(confirmedPin)
   }
 
   async function handleDownloadReceipt() {
@@ -466,7 +498,54 @@ export default function SendMoneyFlow() {
                 </div>
               </div>
 
-              {user.pinEnabled ? (
+              {needsPinSetup ? (
+                <>
+                  <div className="flex items-start gap-2 rounded-xl bg-brand-50 p-3.5 text-sm text-brand-800">
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+                    {t("Créez d'abord votre code PIN pour confirmer vos opérations. Cette étape ne s'affiche qu'une fois.")}
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      {t('Mot de passe du compte')}
+                    </label>
+                    <input
+                      type="password"
+                      value={setupPassword}
+                      onChange={(e) => {
+                        setSetupPassword(e.target.value)
+                        setApiError('')
+                      }}
+                      placeholder="••••••••"
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                    />
+                  </div>
+                  <div>
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{t('Nouveau code PIN')}</p>
+                    <PinPad
+                      value={setupPin}
+                      onChange={(v) => {
+                        setSetupPin(v)
+                        setSetupMismatch(false)
+                      }}
+                      autoFocus
+                    />
+                  </div>
+                  <div>
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{t('Confirmez le code PIN')}</p>
+                    <PinPad
+                      value={setupPinConfirm}
+                      onChange={(v) => {
+                        setSetupPinConfirm(v)
+                        setSetupMismatch(false)
+                      }}
+                      error={setupMismatch}
+                    />
+                    {setupMismatch && (
+                      <p className="mt-2 text-xs font-medium text-rose-500">{t('Les deux codes PIN ne correspondent pas.')}</p>
+                    )}
+                  </div>
+                </>
+              ) : user.pinEnabled ? (
                 <>
                   <div className="flex items-start gap-2 rounded-xl bg-brand-50 p-3.5 text-sm text-brand-800">
                     <Lock className="mt-0.5 h-4 w-4 shrink-0" />
@@ -474,19 +553,16 @@ export default function SendMoneyFlow() {
                   </div>
 
                   <div>
-                    <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      {t('Code PIN')} <span className="normal-case text-slate-400">({t('indice')} : 1234)</span>
-                    </label>
+                    <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500">{t('Code PIN')}</label>
                     <PinPad
                       value={pin}
                       onChange={(v) => {
-                        setPin(v)
-                        setPinError(false)
+                        setPinInput(v)
+                        setApiError('')
                       }}
-                      error={pinError}
+                      error={!!apiError}
                       autoFocus
                     />
-                    {pinError && <p className="mt-2 text-xs font-medium text-rose-500">{t('Code PIN incorrect. Réessayez.')}</p>}
                   </div>
                 </>
               ) : (
@@ -499,8 +575,15 @@ export default function SendMoneyFlow() {
               )}
               {apiError && <p className="text-xs font-medium text-rose-500">{t(apiError)}</p>}
 
-              <Button fullWidth onClick={handleConfirmPin} disabled={(user.pinEnabled && pin.length !== 4) || submitting}>
-                {submitting ? t('Un instant...') : t('Confirmer le transfert')}
+              <Button
+                fullWidth
+                onClick={handleConfirmPin}
+                disabled={
+                  submitting ||
+                  (needsPinSetup ? setupPin.length !== 4 : user.pinEnabled && pin.length !== 4)
+                }
+              >
+                {submitting ? t('Un instant...') : t(needsPinSetup ? 'Créer mon PIN et confirmer' : 'Confirmer le transfert')}
               </Button>
               <Button fullWidth variant="secondary" onClick={() => navigate('/transferts')}>
                 {t('Annuler')}

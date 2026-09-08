@@ -123,8 +123,8 @@ export default function RechargePage() {
           summaryLabel={t('Montant à créditer')}
           amount={amountNum}
           confirmLabel={t('Confirmer la recharge')}
-          onConfirm={async () => {
-            const res = await recharge({ method: method.methodLabel(), amount: amountNum })
+          onConfirm={async (pin) => {
+            const res = await recharge({ method: method.methodLabel(), amount: amountNum, pin })
             setAmount('')
             return res
           }}

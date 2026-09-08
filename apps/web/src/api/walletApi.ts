@@ -300,40 +300,65 @@ export async function apiTransfer(params: {
   name?: string
   amount: number
   motif?: string
+  pin?: string
 }): Promise<ActionResult> {
   const result = await authorizedRequest<ApiActionResult>('/wallet/transfer/', {
     method: 'POST',
-    body: { phone: params.phone, name: params.name ?? '', motif: params.motif ?? '', amount: String(params.amount) },
+    body: {
+      phone: params.phone,
+      name: params.name ?? '',
+      motif: params.motif ?? '',
+      amount: String(params.amount),
+      pin: params.pin ?? '',
+    },
   })
   return mapActionResult(result)
 }
 
-export async function apiRecharge(params: { method: string; amount: number }): Promise<ActionResult> {
+export async function apiRecharge(params: { method: string; amount: number; pin?: string }): Promise<ActionResult> {
   const result = await authorizedRequest<ApiActionResult>('/wallet/recharge/', {
     method: 'POST',
-    body: { method: params.method, amount: String(params.amount) },
+    body: { method: params.method, amount: String(params.amount), pin: params.pin ?? '' },
   })
   return mapActionResult(result)
 }
 
-export async function apiWithdraw(params: { method: string; amount: number }): Promise<ActionResult> {
+export async function apiWithdraw(params: { method: string; amount: number; pin?: string }): Promise<ActionResult> {
   const result = await authorizedRequest<ApiActionResult>('/wallet/withdraw/', {
     method: 'POST',
-    body: { method: params.method, amount: String(params.amount) },
+    body: { method: params.method, amount: String(params.amount), pin: params.pin ?? '' },
   })
   return mapActionResult(result)
 }
 
-export async function apiPayInvoice(invoiceId: string, paymentMethod?: string): Promise<ActionResult> {
+export async function apiPayInvoice(invoiceId: string, paymentMethod?: string, pin?: string): Promise<ActionResult> {
   const result = await authorizedRequest<ApiActionResult>(`/invoices/${invoiceId}/pay/`, {
     method: 'POST',
-    body: paymentMethod ? { method: paymentMethod } : undefined,
+    body: { method: paymentMethod ?? '', pin: pin ?? '' },
   })
   return mapActionResult(result)
 }
 
-export async function apiBuyPlan(planId: string): Promise<ActionResult> {
-  const result = await authorizedRequest<ApiActionResult>(`/plans/${planId}/buy/`, { method: 'POST' })
+// --- Transaction PIN ---
+
+interface ApiPinStatus {
+  pin_set: boolean
+  pin_enabled: boolean
+}
+
+export async function apiGetPinStatus(): Promise<{ pinSet: boolean; pinEnabled: boolean }> {
+  const result = await authorizedRequest<ApiPinStatus>('/auth/pin/')
+  return { pinSet: result.pin_set, pinEnabled: result.pin_enabled }
+}
+
+/** Sets or changes the transaction PIN — guarded by the account password. */
+export async function apiSetPin(password: string, pin: string): Promise<{ pinSet: boolean; pinEnabled: boolean }> {
+  const result = await authorizedRequest<ApiPinStatus>('/auth/pin/', { method: 'POST', body: { password, pin } })
+  return { pinSet: result.pin_set, pinEnabled: result.pin_enabled }
+}
+
+export async function apiBuyPlan(planId: string, pin?: string): Promise<ActionResult> {
+  const result = await authorizedRequest<ApiActionResult>(`/plans/${planId}/buy/`, { method: 'POST', body: { pin: pin ?? '' } })
   return mapActionResult(result)
 }
 

@@ -3,11 +3,13 @@ import {
   apiBuyPlan,
   apiCreateInvoice,
   apiGenerateApiKey,
+  apiGetPinStatus,
   apiInviteTeamMember,
   apiPayInvoice,
   apiRecharge,
   apiRemoveTeamMember,
   apiRevokeApiKey,
+  apiSetPin,
   apiToggleSecurity,
   apiTransfer,
   apiUpdateProfile,
@@ -57,6 +59,11 @@ interface AppState {
   teamMembers: TeamMember[]
   apiKeys: ApiKeyItem[]
   toasts: ToastMessage[]
+  /** Whether a real transaction PIN has ever been set on the server —
+   * distinct from `user.pinEnabled` (whether the check is switched on at
+   * all). Drives ConfirmPinModal: enabled-but-not-set means "ask the user
+   * to create one" instead of "ask them to enter it". */
+  pinSet: boolean
 
   /** Fetches the whole authenticated snapshot from the backend in parallel.
    * Called once after login/register/session-restore by AuthContext. */
@@ -64,17 +71,19 @@ interface AppState {
   /** Clears everything back to its pre-login shape (called on logout). */
   reset: () => void
 
-  sendMoney: (params: { phone: string; name?: string; amount: number; motif?: string }) => Promise<{
+  sendMoney: (params: { phone: string; name?: string; amount: number; motif?: string; pin?: string }) => Promise<{
     ref: string
     total: number
     contact: Contact
   }>
-  recharge: (params: { method: string; amount: number }) => Promise<{ ref: string }>
-  withdraw: (params: { method: string; amount: number }) => Promise<{ ref: string; total: number }>
-  payInvoice: (invoiceId: string, paymentMethod?: string) => Promise<{ ref: string } | undefined>
+  recharge: (params: { method: string; amount: number; pin?: string }) => Promise<{ ref: string }>
+  withdraw: (params: { method: string; amount: number; pin?: string }) => Promise<{ ref: string; total: number }>
+  payInvoice: (invoiceId: string, paymentMethod?: string, pin?: string) => Promise<{ ref: string } | undefined>
   addInvoice: (params: { provider: string; category: string; label?: string; amount: number; dueDate: string }) => Promise<void>
-  buyPlan: (planId: string) => Promise<{ ref: string } | undefined>
+  buyPlan: (planId: string, pin?: string) => Promise<{ ref: string } | undefined>
   toggleSecurity: (key: 'pinEnabled' | 'twoFaEnabled' | 'notificationsEnabled') => Promise<void>
+  /** Sets or changes the transaction PIN — guarded by the account password. */
+  setPin: (password: string, pin: string) => Promise<void>
   updateProfile: (partial: Partial<Pick<UserProfile, 'name' | 'email' | 'phone' | 'language'>>) => Promise<void>
   inviteTeamMember: (params: { name: string; email: string; role: string }) => Promise<void>
   removeTeamMember: (id: string) => Promise<void>
@@ -94,9 +103,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   teamMembers: [],
   apiKeys: [],
   toasts: [],
+  pinSet: false,
 
   loadAll: async () => {
-    const [user, contacts, transactions, invoices, operators, kycLevels, teamMembers, apiKeys] = await Promise.all([
+    const [user, contacts, transactions, invoices, operators, kycLevels, teamMembers, apiKeys, pinStatus] = await Promise.all([
       fetchMe(),
       fetchContacts(),
       fetchTransactions(),
@@ -105,8 +115,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       fetchKycLevels(),
       fetchTeamMembers(),
       fetchApiKeys(),
+      apiGetPinStatus(),
     ])
-    set({ user, contacts, transactions, invoices, operators, kycLevels, teamMembers, apiKeys })
+    set({ user, contacts, transactions, invoices, operators, kycLevels, teamMembers, apiKeys, pinSet: pinStatus.pinSet })
   },
 
   reset: () => {
@@ -120,11 +131,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       teamMembers: [],
       apiKeys: [],
       toasts: [],
+      pinSet: false,
     })
   },
 
-  sendMoney: async ({ phone, name, amount, motif }) => {
-    const { ref, total, contact, user, transaction } = await apiTransfer({ phone, name, amount, motif })
+  sendMoney: async ({ phone, name, amount, motif, pin }) => {
+    const { ref, total, contact, user, transaction } = await apiTransfer({ phone, name, amount, motif, pin })
     set((state) => ({
       user,
       contacts: contact && !state.contacts.some((c) => c.id === contact.id) ? [contact, ...state.contacts] : state.contacts,
@@ -138,22 +150,22 @@ export const useAppStore = create<AppState>((set, get) => ({
     return { ref, total: total ?? amount, contact: contact! }
   },
 
-  recharge: async ({ method, amount }) => {
-    const { ref, user, transaction } = await apiRecharge({ method, amount })
+  recharge: async ({ method, amount, pin }) => {
+    const { ref, user, transaction } = await apiRecharge({ method, amount, pin })
     set((state) => ({ user, transactions: [transaction, ...state.transactions] }))
     get().pushToast({ title: 'Recharge réussie', description: `+${amount.toLocaleString('fr-FR')} FCFA crédités`, tone: 'success' })
     return { ref }
   },
 
-  withdraw: async ({ method, amount }) => {
-    const { ref, total, user, transaction } = await apiWithdraw({ method, amount })
+  withdraw: async ({ method, amount, pin }) => {
+    const { ref, total, user, transaction } = await apiWithdraw({ method, amount, pin })
     set((state) => ({ user, transactions: [transaction, ...state.transactions] }))
     get().pushToast({ title: 'Retrait effectué', description: `${amount.toLocaleString('fr-FR')} FCFA envoyés vers ${method}`, tone: 'success' })
     return { ref, total: total ?? amount }
   },
 
-  payInvoice: async (invoiceId, paymentMethod) => {
-    const { ref, user, transaction } = await apiPayInvoice(invoiceId, paymentMethod)
+  payInvoice: async (invoiceId, paymentMethod, pin) => {
+    const { ref, user, transaction } = await apiPayInvoice(invoiceId, paymentMethod, pin)
     set((state) => ({
       user,
       invoices: state.invoices.map((i) => (i.id === invoiceId ? { ...i, status: 'paid' } : i)),
@@ -169,8 +181,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().pushToast({ title: 'Facture ajoutée', description: invoice.label, tone: 'success' })
   },
 
-  buyPlan: async (planId) => {
-    const { ref, user, transaction } = await apiBuyPlan(planId)
+  buyPlan: async (planId, pin) => {
+    const { ref, user, transaction } = await apiBuyPlan(planId, pin)
     set((state) => ({ user, transactions: [transaction, ...state.transactions] }))
     get().pushToast({ title: 'Achat effectué', description: transaction.label, tone: 'success' })
     return { ref }
@@ -179,6 +191,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   toggleSecurity: async (key) => {
     const user = await apiToggleSecurity(key)
     set({ user })
+  },
+
+  setPin: async (password, pin) => {
+    const { pinSet } = await apiSetPin(password, pin)
+    set({ pinSet })
+    get().pushToast({ title: 'Code PIN enregistré', tone: 'success' })
   },
 
   updateProfile: async (partial) => {

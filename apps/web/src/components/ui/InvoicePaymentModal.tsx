@@ -123,7 +123,7 @@ export default function InvoicePaymentModal({ open, onClose, invoice }: InvoiceP
           summaryLabel={`${t('Montant')} · ${method.methodLabel()}`}
           amount={invoice.amount}
           confirmLabel={t('Payer la facture')}
-          onConfirm={() => payInvoice(invoice.id, method.methodLabel())}
+          onConfirm={(pin) => payInvoice(invoice.id, method.methodLabel(), pin)}
         />
       )}
     </>

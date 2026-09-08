@@ -98,8 +98,8 @@ export default function WithdrawPage() {
         summaryLabel={t('Montant à retirer')}
         amount={amountNum}
         confirmLabel={t('Confirmer le retrait')}
-        onConfirm={async () => {
-          const res = await withdraw({ method: destination, amount: amountNum })
+        onConfirm={async (pin) => {
+          const res = await withdraw({ method: destination, amount: amountNum, pin })
           setAmount('')
           return res
         }}

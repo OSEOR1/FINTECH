@@ -120,6 +120,34 @@ export const en: Record<string, string> = {
   'Un instant...': 'One moment...',
   'Confirmer le transfert': 'Confirm transfer',
   Annuler: 'Cancel',
+
+  // --- Real transaction PIN (create-on-first-use + management in Sécurité) ---
+  "Créez d'abord votre code PIN pour confirmer vos opérations. Cette étape ne s'affiche qu'une fois.":
+    "First, create your PIN to confirm your operations. This step only shows up once.",
+  'Mot de passe du compte': 'Account password',
+  'Nouveau code PIN': 'New PIN code',
+  'Confirmez le code PIN': 'Confirm the PIN code',
+  'Les deux codes PIN ne correspondent pas.': "The two PIN codes don't match.",
+  'Créer mon PIN et confirmer': 'Create my PIN and confirm',
+  'aucun code défini': 'no code set',
+  Définir: 'Set',
+  Changer: 'Change',
+  'Changer votre code PIN': 'Change your PIN code',
+  'Définir votre code PIN': 'Set your PIN code',
+  'Ce code vous sera demandé pour confirmer vos recharges, retraits, transferts et paiements de factures.':
+    'This code will be asked for whenever you confirm a top-up, withdrawal, transfer or bill payment.',
+  'Enregistrer le code PIN': 'Save PIN code',
+  'Code PIN enregistré': 'PIN code saved',
+  'Le mot de passe est requis.': 'A password is required.',
+  'Impossible de définir le code PIN. Réessayez.': 'Could not set the PIN code. Try again.',
+  // Server-side PIN gate error messages (see PinService.java)
+  "Définissez d'abord votre code PIN dans Paramètres pour confirmer une opération.":
+    'Set your PIN in Settings first to confirm an operation.',
+  'Code PIN requis.': 'PIN code required.',
+  'Trop de tentatives. Réessayez dans 15 minutes.': 'Too many attempts. Try again in 15 minutes.',
+  'Code PIN incorrect. Réessayez dans 15 minutes.': 'Incorrect PIN code. Try again in 15 minutes.',
+  'Le code PIN doit contenir 4 chiffres.': 'The PIN code must be 4 digits.',
+  'Choisissez un code moins évident (pas 1234, 0000…).': 'Choose a less obvious code (not 1234, 0000…).',
   'Code envoyé par SMS': 'Code sent by SMS',
   'Entrez le code reçu au': 'Enter the code sent to',
   'Code incorrect. Réessayez.': 'Incorrect code. Try again.',

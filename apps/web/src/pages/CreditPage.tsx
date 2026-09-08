@@ -55,7 +55,7 @@ export default function CreditPage() {
         summaryLabel={selection?.operator.name ?? ''}
         amount={selection?.plan.price ?? 0}
         confirmLabel={t("Confirmer l'achat")}
-        onConfirm={() => (selection ? buyPlan(selection.plan.id) : Promise.resolve(undefined))}
+        onConfirm={(pin) => (selection ? buyPlan(selection.plan.id, pin) : Promise.resolve(undefined))}
       />
     </>
   )
