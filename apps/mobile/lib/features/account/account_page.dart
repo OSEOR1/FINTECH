@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/format/formatters.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_avatar.dart';
 import '../../core/widgets/app_card.dart';
 import '../../state/app_state.dart';
 import '../../state/auth_state.dart';
+import '../accounts/account_switcher_sheet.dart';
 
 class AccountPage extends StatelessWidget {
   const AccountPage({super.key});
@@ -110,9 +112,27 @@ class AccountPage extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             child: Column(
               children: [
+                // Switching account and opening a second one used to be
+                // reachable only by tapping the balance on the dashboard —
+                // discoverable if you happen to try it, invisible otherwise.
+                _MenuTile(
+                  icon: Icons.wallet_outlined,
+                  label: 'Mes comptes',
+                  subtitle: _accountsSubtitle(appState),
+                  onTap: () => showAccountSwitcher(context),
+                ),
+                const Divider(height: 1),
                 _MenuTile(icon: Icons.account_balance_wallet_outlined, label: 'Mon portefeuille', onTap: () => context.push('/portefeuille')),
                 const Divider(height: 1),
-                _MenuTile(icon: Icons.savings_outlined, label: 'Mes caisses', onTap: () => context.push('/caisses')),
+                _MenuTile(
+                  icon: Icons.savings_outlined,
+                  label: 'Mes caisses',
+                  subtitle: appState.hasJars
+                      ? '${appState.jars.length} caisse${appState.jars.length == 1 ? '' : 's'} · '
+                          '${Formatters.cfa(appState.jars.fold<num>(0, (s, j) => s + j.balance))}'
+                      : 'Mettre de l’argent de côté',
+                  onTap: () => context.push('/caisses'),
+                ),
                 const Divider(height: 1),
                 _MenuTile(icon: Icons.sim_card_outlined, label: 'Crédit & forfaits', onTap: () => context.push('/credit')),
                 const Divider(height: 1),
@@ -161,6 +181,17 @@ class AccountPage extends StatelessWidget {
   }
 }
 
+/// Names the account the app is currently acting as, and hints that there is
+/// more than one when there is — the row is the only place on this tab that
+/// says which ledger everything else is showing.
+String _accountsSubtitle(AppState appState) {
+  final active = appState.activeAccount;
+  final others = appState.switchableAccounts.length - 1;
+  final label = active?.label ?? 'Compte principal';
+  if (others <= 0) return label;
+  return '$label · $others autre${others == 1 ? '' : 's'}';
+}
+
 /// Clearing the session drops every cached balance and transaction, so it
 /// asks first rather than firing on a stray tap.
 Future<void> _confirmLogout(BuildContext context) async {
@@ -196,10 +227,20 @@ Future<void> _confirmLogout(BuildContext context) async {
 }
 
 class _MenuTile extends StatelessWidget {
-  const _MenuTile({required this.icon, required this.label, required this.onTap, this.danger = false});
+  const _MenuTile({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.subtitle,
+    this.danger = false,
+  });
 
   final IconData icon;
   final String label;
+
+  /// Second line, for a row whose state is worth showing at a glance —
+  /// which account is currently active, say.
+  final String? subtitle;
   final VoidCallback onTap;
   final bool danger;
 
@@ -210,6 +251,12 @@ class _MenuTile extends StatelessWidget {
       onTap: onTap,
       leading: Icon(icon, color: color, size: 20),
       title: Text(label, style: TextStyle(color: danger ? AppColors.rose600 : AppColors.slate900, fontWeight: FontWeight.w600, fontSize: 13.5)),
+      subtitle: subtitle == null
+          ? null
+          : Text(subtitle!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: AppColors.slate400, fontSize: 11.5)),
       trailing: danger ? null : const Icon(Icons.chevron_right, color: AppColors.slate300),
     );
   }

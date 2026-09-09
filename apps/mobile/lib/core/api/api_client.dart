@@ -65,7 +65,7 @@ class ApiClient {
   }) async {
     final response = await _raw(method, path, body: body, withAuth: withAuth);
 
-    if (response.statusCode == 401 && withAuth && !isRetry && tokens.refreshToken != null) {
+    if (_looksUnauthenticated(response) && withAuth && !isRetry && tokens.refreshToken != null) {
       final refreshed = await _refreshOnce();
       if (refreshed) {
         return _send(method, path, body: body, withAuth: withAuth, isRetry: true);
@@ -73,6 +73,20 @@ class ApiClient {
     }
 
     return _decode(response);
+  }
+
+  /// Whether a response means "your token is no good, try refreshing".
+  ///
+  /// 401 is the correct answer and what the backend sends now. A bare 403 is
+  /// accepted too, because that is what Spring Security's default entry point
+  /// returned before it was configured — and a client that only understood
+  /// 401 left any session older than the access token stranded on an error
+  /// screen, with a perfectly good refresh token sitting unused on the
+  /// device. A genuine "authenticated but forbidden" 403 carries a body, so
+  /// requiring an empty one keeps this from swallowing real permission errors.
+  static bool _looksUnauthenticated(http.Response response) {
+    if (response.statusCode == 401) return true;
+    return response.statusCode == 403 && response.body.trim().isEmpty;
   }
 
   Future<http.Response> _raw(String method, String path, {Object? body, bool withAuth = true}) async {
