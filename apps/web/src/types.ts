@@ -5,6 +5,9 @@ export type TransactionKind =
   | 'bill'
   | 'withdrawal'
   | 'credit'
+  /** Money moved between two of the user's own accounts/jars. The backend
+   * hides these from the history by default, so one rarely reaches the UI. */
+  | 'move'
 
 export type TransactionStatus = 'Validé' | 'En cours' | 'Suspect' | 'Payé' | 'Échoué'
 
@@ -71,6 +74,28 @@ export interface KycLevel {
   title: string
   detail: string
   status: KycLevelStatus
+}
+
+/** A pocket money can sit in. `main` is the account created with the user
+ * (exactly one). `sub` is a second addressable account with its own number.
+ * `jar` ("caisse") is a savings envelope inside the user's money — no number,
+ * only reachable by an internal move. Mirrors the backend `AccountKind`. */
+export type AccountKind = 'main' | 'sub' | 'jar'
+
+export interface Account {
+  id: string
+  kind: AccountKind
+  label: string
+  /** Null for a jar. */
+  accountNumber: string | null
+  balance: number
+  /** Jars only — the savings goal behind the progress bar. */
+  targetAmount: number | null
+  colorKey: string
+  iconKey: string
+  archived: boolean
+  /** True when money can arrive from outside easyExchange (main + sub). */
+  addressable: boolean
 }
 
 export type AccountType = 'personal' | 'business'

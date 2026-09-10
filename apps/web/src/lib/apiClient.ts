@@ -29,13 +29,17 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   body?: unknown
   token?: string | null
+  /** Sent as `X-Account-Id`; the backend resolves the account the request
+   * acts on from it, falling back to the caller's main account when absent. */
+  accountId?: string | null
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, token } = options
+  const { method = 'GET', body, token, accountId } = options
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
+  if (accountId) headers['X-Account-Id'] = accountId
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method,

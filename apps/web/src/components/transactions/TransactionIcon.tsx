@@ -1,4 +1,4 @@
-import { ArrowDownLeft, ArrowUpRight, Zap, Smartphone } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight, Zap, Smartphone } from 'lucide-react'
 import type { TransactionKind } from '../../types'
 import IconTile from '../ui/IconTile'
 
@@ -9,6 +9,9 @@ const config: Record<TransactionKind, { icon: typeof ArrowDownLeft; color: strin
   withdrawal: { icon: ArrowUpRight, color: 'bg-rose-50', textColor: 'text-rose-600' },
   bill: { icon: Zap, color: 'bg-amber-50', textColor: 'text-amber-600' },
   credit: { icon: Smartphone, color: 'bg-indigo-50', textColor: 'text-indigo-600' },
+  // Internal moves between the user's own pockets — the backend hides these
+  // from history by default, so this is only a fallback if one ever shows.
+  move: { icon: ArrowLeftRight, color: 'bg-slate-100', textColor: 'text-slate-600' },
 }
 
 export default function TransactionIcon({ kind }: { kind: TransactionKind }) {

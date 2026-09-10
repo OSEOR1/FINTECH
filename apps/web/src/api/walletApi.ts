@@ -1,6 +1,8 @@
 import { authorizedRequest } from '../lib/authorizedRequest'
 import { colorKeyClasses } from '../lib/colorKey'
 import type {
+  Account,
+  AccountKind,
   ApiKeyItem,
   Contact,
   CreditPlan,
@@ -386,6 +388,95 @@ export async function apiUpdateProfile(
 /** Irreversible — wipes the account and everything it owns server-side. */
 export async function apiDeleteAccount(password: string): Promise<void> {
   await authorizedRequest<void>('/auth/me/', { method: 'DELETE', body: { password } })
+}
+
+// --- Accounts & jars (sub-accounts + savings envelopes) ---
+
+interface ApiAccount {
+  id: number
+  kind: AccountKind
+  label: string
+  account_number: string | null
+  balance: string
+  target_amount: string | null
+  color_key: string
+  icon_key: string
+  archived: boolean
+  addressable: boolean
+}
+
+function mapAccount(a: ApiAccount): Account {
+  return {
+    id: String(a.id),
+    kind: a.kind,
+    label: a.label,
+    accountNumber: a.account_number,
+    balance: Number(a.balance),
+    targetAmount: a.target_amount !== null ? Number(a.target_amount) : null,
+    colorKey: a.color_key,
+    iconKey: a.icon_key,
+    archived: a.archived,
+    addressable: a.addressable,
+  }
+}
+
+/** Every pocket the user owns: main account, sub-accounts, jars. */
+export async function fetchAccounts(): Promise<Account[]> {
+  const data = await authorizedRequest<ApiAccount[]>('/accounts/')
+  return data.map(mapAccount)
+}
+
+export async function apiCreateAccount(params: {
+  kind: 'sub' | 'jar'
+  label: string
+  targetAmount?: number | null
+}): Promise<Account> {
+  const result = await authorizedRequest<ApiAccount>('/accounts/', {
+    method: 'POST',
+    body: {
+      kind: params.kind,
+      label: params.label,
+      target_amount: params.targetAmount != null ? String(params.targetAmount) : undefined,
+    },
+  })
+  return mapAccount(result)
+}
+
+export async function apiUpdateAccount(
+  id: string,
+  params: { label?: string; targetAmount?: number | null },
+): Promise<Account> {
+  const body: Record<string, string> = {}
+  if (params.label !== undefined) body.label = params.label
+  // An explicit empty string clears a jar's goal server-side; a number sets it.
+  if (params.targetAmount !== undefined) body.target_amount = params.targetAmount == null ? '' : String(params.targetAmount)
+  const result = await authorizedRequest<ApiAccount>(`/accounts/${id}/`, { method: 'PATCH', body })
+  return mapAccount(result)
+}
+
+/** Closes an account/jar. Whatever is left sweeps back to the main account,
+ * so this can never strand money. Returns the remaining accounts. */
+export async function apiCloseAccount(id: string): Promise<Account[]> {
+  const data = await authorizedRequest<ApiAccount[]>(`/accounts/${id}/`, { method: 'DELETE' })
+  return data.map(mapAccount)
+}
+
+/** Moves money between two of the caller's own accounts — no PIN, no fee,
+ * nothing leaves the user. Returns every account with fresh balances. */
+export async function apiMoveBetweenAccounts(params: {
+  fromAccountId: string
+  toAccountId: string
+  amount: number
+}): Promise<{ ref: string; accounts: Account[] }> {
+  const result = await authorizedRequest<{ ref: string; accounts: ApiAccount[] }>('/accounts/move/', {
+    method: 'POST',
+    body: {
+      from_account_id: Number(params.fromAccountId),
+      to_account_id: Number(params.toAccountId),
+      amount: String(params.amount),
+    },
+  })
+  return { ref: result.ref, accounts: result.accounts.map(mapAccount) }
 }
 
 // --- Business account: team & API keys ---

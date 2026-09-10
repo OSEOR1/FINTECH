@@ -6,6 +6,7 @@ import SignupPage from './pages/public/SignupPage'
 import AppLayout from './components/layout/AppLayout'
 import DashboardPage from './pages/DashboardPage'
 import WalletPage from './pages/WalletPage'
+import AccountsPage from './pages/AccountsPage'
 import TransfersPage from './pages/TransfersPage'
 import SendMoneyFlow from './pages/SendMoneyFlow'
 import RechargePage from './pages/RechargePage'
@@ -60,6 +61,7 @@ export default function App() {
       >
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/portefeuille" element={<WalletPage />} />
+        <Route path="/comptes" element={<AccountsPage />} />
         <Route path="/transferts" element={<TransfersPage />} />
         <Route path="/transferts/envoyer" element={<SendMoneyFlow />} />
         <Route path="/recharge" element={<RechargePage />} />

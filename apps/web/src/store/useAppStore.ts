@@ -1,10 +1,13 @@
 import { create } from 'zustand'
 import {
   apiBuyPlan,
+  apiCloseAccount,
+  apiCreateAccount,
   apiCreateInvoice,
   apiGenerateApiKey,
   apiGetPinStatus,
   apiInviteTeamMember,
+  apiMoveBetweenAccounts,
   apiPayInvoice,
   apiRecharge,
   apiRemoveTeamMember,
@@ -12,8 +15,10 @@ import {
   apiSetPin,
   apiToggleSecurity,
   apiTransfer,
+  apiUpdateAccount,
   apiUpdateProfile,
   apiWithdraw,
+  fetchAccounts,
   fetchApiKeys,
   fetchContacts,
   fetchInvoices,
@@ -23,7 +28,19 @@ import {
   fetchTeamMembers,
   fetchTransactions,
 } from '../api/walletApi'
-import type { ApiKeyItem, Contact, Invoice, KycLevel, NewApiKey, Operator, TeamMember, Transaction, UserProfile } from '../types'
+import { getActiveAccountId, setActiveAccountId } from '../lib/activeAccount'
+import type {
+  Account,
+  ApiKeyItem,
+  Contact,
+  Invoice,
+  KycLevel,
+  NewApiKey,
+  Operator,
+  TeamMember,
+  Transaction,
+  UserProfile,
+} from '../types'
 
 interface ToastMessage {
   id: string
@@ -64,12 +81,27 @@ interface AppState {
    * all). Drives ConfirmPinModal: enabled-but-not-set means "ask the user
    * to create one" instead of "ask them to enter it". */
   pinSet: boolean
+  /** Every pocket the user owns: main account, sub-accounts, jars. */
+  accounts: Account[]
+  /** Which account money-moving actions target right now. `null` means the
+   * main account. Mirrored into `X-Account-Id` on every request. */
+  activeAccountId: string | null
 
   /** Fetches the whole authenticated snapshot from the backend in parallel.
    * Called once after login/register/session-restore by AuthContext. */
   loadAll: () => Promise<void>
   /** Clears everything back to its pre-login shape (called on logout). */
   reset: () => void
+
+  /** Re-pull just the accounts list (after a money-moving op changed a balance). */
+  refreshAccounts: () => Promise<void>
+  /** Switch which account the app acts as. `null` = main account. */
+  setActiveAccount: (id: string | null) => void
+  createAccount: (params: { kind: 'sub' | 'jar'; label: string; targetAmount?: number | null }) => Promise<void>
+  renameAccount: (id: string, label: string) => Promise<void>
+  setJarTarget: (id: string, targetAmount: number | null) => Promise<void>
+  closeAccount: (id: string) => Promise<void>
+  moveBetweenAccounts: (params: { fromAccountId: string; toAccountId: string; amount: number }) => Promise<{ ref: string }>
 
   sendMoney: (params: { phone: string; name?: string; amount: number; motif?: string; pin?: string }) => Promise<{
     ref: string
@@ -104,23 +136,45 @@ export const useAppStore = create<AppState>((set, get) => ({
   apiKeys: [],
   toasts: [],
   pinSet: false,
+  accounts: [],
+  activeAccountId: getActiveAccountId(),
 
   loadAll: async () => {
-    const [user, contacts, transactions, invoices, operators, kycLevels, teamMembers, apiKeys, pinStatus] = await Promise.all([
-      fetchMe(),
-      fetchContacts(),
-      fetchTransactions(),
-      fetchInvoices(),
-      fetchOperators(),
-      fetchKycLevels(),
-      fetchTeamMembers(),
-      fetchApiKeys(),
-      apiGetPinStatus(),
-    ])
-    set({ user, contacts, transactions, invoices, operators, kycLevels, teamMembers, apiKeys, pinSet: pinStatus.pinSet })
+    const [user, contacts, transactions, invoices, operators, kycLevels, teamMembers, apiKeys, pinStatus, accounts] =
+      await Promise.all([
+        fetchMe(),
+        fetchContacts(),
+        fetchTransactions(),
+        fetchInvoices(),
+        fetchOperators(),
+        fetchKycLevels(),
+        fetchTeamMembers(),
+        fetchApiKeys(),
+        apiGetPinStatus(),
+        fetchAccounts(),
+      ])
+    // Drop a remembered active account that no longer exists or has been
+    // closed — otherwise every request would carry a dead X-Account-Id.
+    const stored = getActiveAccountId()
+    const stillValid = stored && accounts.some((a) => a.id === stored && !a.archived && a.kind !== 'jar')
+    if (!stillValid && stored) setActiveAccountId(null)
+    set({
+      user,
+      contacts,
+      transactions,
+      invoices,
+      operators,
+      kycLevels,
+      teamMembers,
+      apiKeys,
+      pinSet: pinStatus.pinSet,
+      accounts,
+      activeAccountId: stillValid ? stored : null,
+    })
   },
 
   reset: () => {
+    setActiveAccountId(null)
     set({
       user: emptyUser,
       contacts: [],
@@ -132,7 +186,60 @@ export const useAppStore = create<AppState>((set, get) => ({
       apiKeys: [],
       toasts: [],
       pinSet: false,
+      accounts: [],
+      activeAccountId: null,
     })
+  },
+
+  refreshAccounts: async () => {
+    try {
+      set({ accounts: await fetchAccounts() })
+    } catch {
+      // A stale balance in the switcher is a cosmetic problem, not worth
+      // surfacing an error toast over — the next full load will fix it.
+    }
+  },
+
+  setActiveAccount: (id) => {
+    setActiveAccountId(id)
+    set({ activeAccountId: id })
+  },
+
+  createAccount: async ({ kind, label, targetAmount }) => {
+    const account = await apiCreateAccount({ kind, label, targetAmount })
+    set((state) => ({ accounts: [account, ...state.accounts] }))
+    get().pushToast({
+      title: kind === 'jar' ? 'Caisse créée' : 'Compte ouvert',
+      description: account.label,
+      tone: 'success',
+    })
+  },
+
+  renameAccount: async (id, label) => {
+    const account = await apiUpdateAccount(id, { label })
+    set((state) => ({ accounts: state.accounts.map((a) => (a.id === id ? account : a)) }))
+  },
+
+  setJarTarget: async (id, targetAmount) => {
+    const account = await apiUpdateAccount(id, { targetAmount })
+    set((state) => ({ accounts: state.accounts.map((a) => (a.id === id ? account : a)) }))
+  },
+
+  closeAccount: async (id) => {
+    const accounts = await apiCloseAccount(id)
+    if (get().activeAccountId === id) {
+      setActiveAccountId(null)
+      set({ activeAccountId: null })
+    }
+    set({ accounts })
+    get().pushToast({ title: 'Compte clôturé', tone: 'info' })
+  },
+
+  moveBetweenAccounts: async ({ fromAccountId, toAccountId, amount }) => {
+    const { ref, accounts } = await apiMoveBetweenAccounts({ fromAccountId, toAccountId, amount })
+    set({ accounts })
+    get().pushToast({ title: 'Virement effectué', description: `${amount.toLocaleString('fr-FR')} FCFA déplacés`, tone: 'success' })
+    return { ref }
   },
 
   sendMoney: async ({ phone, name, amount, motif, pin }) => {
@@ -142,6 +249,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       contacts: contact && !state.contacts.some((c) => c.id === contact.id) ? [contact, ...state.contacts] : state.contacts,
       transactions: [transaction, ...state.transactions],
     }))
+    void get().refreshAccounts()
     get().pushToast({
       title: 'Transfert effectué',
       description: contact ? `${contact.name} a été notifié instantanément` : undefined,
@@ -153,6 +261,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   recharge: async ({ method, amount, pin }) => {
     const { ref, user, transaction } = await apiRecharge({ method, amount, pin })
     set((state) => ({ user, transactions: [transaction, ...state.transactions] }))
+    void get().refreshAccounts()
     get().pushToast({ title: 'Recharge réussie', description: `+${amount.toLocaleString('fr-FR')} FCFA crédités`, tone: 'success' })
     return { ref }
   },
@@ -160,6 +269,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   withdraw: async ({ method, amount, pin }) => {
     const { ref, total, user, transaction } = await apiWithdraw({ method, amount, pin })
     set((state) => ({ user, transactions: [transaction, ...state.transactions] }))
+    void get().refreshAccounts()
     get().pushToast({ title: 'Retrait effectué', description: `${amount.toLocaleString('fr-FR')} FCFA envoyés vers ${method}`, tone: 'success' })
     return { ref, total: total ?? amount }
   },
@@ -171,6 +281,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       invoices: state.invoices.map((i) => (i.id === invoiceId ? { ...i, status: 'paid' } : i)),
       transactions: [transaction, ...state.transactions],
     }))
+    void get().refreshAccounts()
     get().pushToast({ title: 'Facture payée', description: transaction.label, tone: 'success' })
     return { ref }
   },
@@ -184,6 +295,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   buyPlan: async (planId, pin) => {
     const { ref, user, transaction } = await apiBuyPlan(planId, pin)
     set((state) => ({ user, transactions: [transaction, ...state.transactions] }))
+    void get().refreshAccounts()
     get().pushToast({ title: 'Achat effectué', description: transaction.label, tone: 'success' })
     return { ref }
   },

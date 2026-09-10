@@ -1,10 +1,15 @@
 import { apiRequest, ApiError } from './apiClient'
 import { getAccessToken, getRefreshToken, setAccessToken, clearTokens } from '../auth/tokenStorage'
+import { getActiveAccountId } from './activeAccount'
 import { refreshRequest } from '../auth/authApi'
 
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   body?: unknown
+  /** Override the account this call acts on. By default every authenticated
+   * call carries the currently-selected account (`X-Account-Id`), so a page
+   * never has to thread it through — matching the mobile client. */
+  accountId?: string | null
 }
 
 /**
@@ -15,8 +20,9 @@ interface RequestOptions {
  */
 export async function authorizedRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const token = getAccessToken()
+  const accountId = options.accountId !== undefined ? options.accountId : getActiveAccountId()
   try {
-    return await apiRequest<T>(path, { ...options, token })
+    return await apiRequest<T>(path, { ...options, token, accountId })
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       const refresh = getRefreshToken()
@@ -24,7 +30,7 @@ export async function authorizedRequest<T>(path: string, options: RequestOptions
         try {
           const { access } = await refreshRequest(refresh)
           setAccessToken(access)
-          return await apiRequest<T>(path, { ...options, token: access })
+          return await apiRequest<T>(path, { ...options, token: access, accountId })
         } catch {
           clearTokens()
         }

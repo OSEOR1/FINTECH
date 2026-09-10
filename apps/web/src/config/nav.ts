@@ -1,6 +1,7 @@
 import {
   LayoutGrid,
   Wallet,
+  Layers,
   ArrowLeftRight,
   CreditCard,
   Receipt,
@@ -29,6 +30,7 @@ export interface NavSection {
 const coreItems: NavItem[] = [
   { to: '/dashboard', label: 'Tableau de bord', icon: LayoutGrid },
   { to: '/portefeuille', label: 'Mon portefeuille', icon: Wallet },
+  { to: '/comptes', label: 'Comptes & caisses', icon: Layers },
   { to: '/transferts', label: 'Transferts', icon: ArrowLeftRight },
   { to: '/recharge', label: 'Recharge', icon: CreditCard },
   { to: '/paiements', label: 'Paiements', icon: Receipt, badgeKey: 'invoices' },
